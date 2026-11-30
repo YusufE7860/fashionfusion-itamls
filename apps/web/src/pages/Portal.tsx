@@ -11,7 +11,7 @@
  *
  * All data comes from /api/v1/portal/* and is scoped server-side by role.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -624,16 +624,19 @@ function CallNew() {
           </div>
         </div>
 
+        {/* ---- 1.5 Deflection: suggest KB articles that might fix it first ---- */}
+        {selected && <KbSuggestions categoryId={selected.id}/>}
+
         {/* ---- 2. Details ---- */}
         {selected && (
-          <div className="rounded-xl bg-white p-4 shadow-sm">
+          <div className="rounded-xl bg-white p-4 shadow-sm dark:bg-slate-900">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">2. Fill in the details</h3>
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">2. Fill in the details</h3>
               <span className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${priorityPillColor(selected.defaultPriority)}`}>
                 Priority: {priorityLabel(selected.defaultPriority)} (auto-set)
               </span>
             </div>
-            <p className="mt-0.5 text-xs text-slate-400">
+            <p className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">
               Answer every line below - the more detail, the faster the tech can fix it.
             </p>
             <textarea className="input mt-3 w-full font-mono text-[12px]" rows={9}
@@ -695,6 +698,104 @@ function groupIssues(all: IssueType[], search: string): [string, IssueType[]][] 
 function priorityLabel(p: string) {
   return ({ P1: 'Critical', P2: 'High', P3: 'Medium', P4: 'Low' } as Record<string, string>)[p] ?? p;
 }
+/** Browser Speech Recognition button. Tap to dictate; appends final transcript
+ *  to the field via onText. No-ops if the browser (iOS Safari) doesn't support it. */
+function VoiceDictateButton({ onText }: { onText: (text: string) => void }) {
+  const [listening, setListening] = useState(false);
+  const recRef = useRef<any>(null);
+  const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+  if (!SR) return null;
+
+  function toggle() {
+    if (listening) {
+      recRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const r = new SR();
+    r.continuous = false;
+    r.interimResults = false;
+    r.lang = 'en-ZA';
+    r.onresult = (ev: any) => {
+      const text = Array.from(ev.results).map((res: any) => res[0].transcript).join(' ').trim();
+      if (text) onText(text);
+    };
+    r.onend = () => setListening(false);
+    r.onerror = () => setListening(false);
+    recRef.current = r;
+    r.start();
+    setListening(true);
+  }
+
+  return (
+    <button type="button" onClick={toggle}
+      className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs transition
+        ${listening
+          ? 'bg-rose-500 text-white animate-pulse'
+          : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white'}`}
+      title={listening ? 'Listening… tap to stop' : 'Dictate with your voice'}
+    >
+      🎤 {listening ? 'Listening…' : 'Dictate'}
+    </button>
+  );
+}
+
+/** KB deflection banner — pops after an issue is picked, offering "before
+ *  you log this, try these" articles. Collapsible so it's never in the way.
+ *  Clicking a suggestion opens the article in a modal; a "this fixed it"
+ *  button on each one implicitly aborts the ticket (user navigates back). */
+function KbSuggestions({ categoryId }: { categoryId: string }) {
+  const [open, setOpen] = useState(true);
+  const [reading, setReading] = useState<any>(null);
+  const q = useQuery<any[]>({
+    queryKey: ['portal','kb-suggestions',categoryId],
+    queryFn: () => api.get(`/portal/issue-types/${categoryId}/kb-suggestions`).then(r => r.data),
+    staleTime: 5 * 60_000,
+  });
+  if (!q.data?.length) return null;
+  return (
+    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950/30">
+      <button type="button" onClick={() => setOpen(!open)} className="flex w-full items-center justify-between text-left">
+        <div className="flex items-center gap-2">
+          <Sparkles size={14} className="text-amber-600 dark:text-amber-400"/>
+          <span className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+            Before you log this, try a quick fix ({q.data.length})
+          </span>
+        </div>
+        <ChevronRight size={14} className={`text-amber-600 transition ${open ? 'rotate-90' : ''}`}/>
+      </button>
+      {open && (
+        <ul className="mt-2 space-y-1.5">
+          {q.data.map((a) => (
+            <li key={a.id}>
+              <button type="button" onClick={() => setReading(a)}
+                className="flex w-full items-start gap-2 rounded-md bg-white/70 p-2 text-left text-xs hover:bg-white dark:bg-slate-900/40 dark:hover:bg-slate-900/70">
+                <CheckCircle2 size={12} className="mt-0.5 flex-shrink-0 text-emerald-600"/>
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium text-slate-900 dark:text-white">{a.title}</div>
+                  {a.summary && <div className="line-clamp-2 text-[11px] text-slate-500 dark:text-slate-400">{a.summary}</div>}
+                </div>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {reading && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4" onClick={() => setReading(null)}>
+          <div className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl dark:bg-slate-900" onClick={e => e.stopPropagation()}>
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">{reading.title}</h3>
+            <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-200">{reading.summary}…</p>
+            <p className="mt-3 text-[11px] text-slate-400">If this didn't help, continue filling in the form below to log the call.</p>
+            <div className="mt-4 flex justify-end">
+              <button className="btn-primary" onClick={() => setReading(null)}>Got it</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function priorityPillColor(p: string) {
   return ({
     P1: 'bg-rose-500   text-white',
@@ -706,54 +807,213 @@ function priorityPillColor(p: string) {
 
 function CallDetail() {
   const { id } = useParams();
+  const me = useMe();
+  const qc = useQueryClient();
   const q = useQuery({
     queryKey: ['portal','ticket',id],
     queryFn: () => api.get(`/portal/tickets/${id}`).then(r => r.data),
+    refetchInterval: 30_000,
   });
+
+  const [reply, setReply]   = useState('');
+  const [sending, setSending] = useState(false);
+  const [showRating, setShowRating] = useState(false);
+  const [rating, setRating] = useState(0);
+  const [ratingNote, setRatingNote] = useState('');
+
+  const addComment = useMutation({
+    mutationFn: () => api.post(`/portal/tickets/${id}/comment`, { text: reply }).then(r => r.data),
+    onSuccess: () => { setReply(''); qc.invalidateQueries({ queryKey: ['portal','ticket',id] }); },
+    onError: (e: any) => alert(e?.response?.data?.message ?? 'Reply failed'),
+  });
+  const confirmFixed = useMutation({
+    mutationFn: () => api.post(`/portal/tickets/${id}/confirm-resolved`, { rating: rating || undefined, comment: ratingNote || undefined }).then(r => r.data),
+    onSuccess: () => { setShowRating(false); qc.invalidateQueries({ queryKey: ['portal'] }); },
+    onError: (e: any) => alert(e?.response?.data?.message ?? 'Confirm failed'),
+  });
+  const reopen = useMutation({
+    mutationFn: (reason: string) => api.post(`/portal/tickets/${id}/reopen`, { reason }).then(r => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['portal','ticket',id] }),
+    onError: (e: any) => alert(e?.response?.data?.message ?? 'Reopen failed'),
+  });
+
+  async function uploadPhoto(file: File) {
+    try {
+      setSending(true);
+      const { data: up } = await api.post(`/portal/tickets/${id}/attachment-upload-url`, {
+        filename: file.name, contentType: file.type, sizeBytes: file.size,
+      });
+      // Direct PUT to MinIO presigned URL
+      const resp = await fetch(up.uploadUrl, { method: 'PUT', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
+      if (!resp.ok) throw new Error('upload failed');
+      await api.post(`/portal/tickets/${id}/attachment-complete`, {
+        storageKey: up.storageKey, filename: file.name, sizeBytes: file.size, contentType: file.type,
+      });
+      qc.invalidateQueries({ queryKey: ['portal','ticket',id] });
+    } catch (e: any) {
+      alert(e?.response?.data?.message ?? e?.message ?? 'Upload failed');
+    } finally {
+      setSending(false);
+    }
+  }
 
   if (q.isLoading) return <SkeletonCard lines={4}/>;
   if (!q.data)    return <EmptyMessage emoji="🫥" title="Not found." hint="This call may have been closed or belongs to a different store."/>;
   const t = q.data;
 
+  const isResolved = t.status === 'RESOLVED';
+  const isClosed   = t.status === 'CLOSED';
+  const canReply   = !isClosed;
+  const canReopen  = (isResolved || isClosed) && t.closedAt
+    ? (Date.now() - new Date(t.closedAt).getTime() < 30*24*3600*1000) : isResolved;
+
   return (
     <div className="space-y-3">
       <PortalBreadcrumb back="/portal/calls" title={`${t.code} - ${t.subject}`} />
+
+      {/* Resolution banner - prompts the store to confirm or reopen */}
+      {isResolved && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-800 dark:bg-emerald-950/40">
+          <div className="flex items-start gap-3">
+            <CheckCircle2 size={20} className="mt-0.5 text-emerald-600"/>
+            <div className="flex-1">
+              <div className="text-sm font-semibold text-emerald-800 dark:text-emerald-200">IT says this is fixed</div>
+              <div className="mt-0.5 text-xs text-emerald-700 dark:text-emerald-300">Please confirm so we can close it off. If it's still broken, tap Reopen instead.</div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500" onClick={() => setShowRating(true)}>
+                  ✅ Confirm fixed
+                </button>
+                <button className="rounded-md border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-50"
+                  onClick={() => { const r = prompt('Why is this still broken?'); if (r?.trim()) reopen.mutate(r.trim()); }}>
+                  ⚠️ Still broken, reopen
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Rating modal - triggered by "Confirm fixed" */}
+      {showRating && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4" onClick={() => setShowRating(false)}>
+          <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl dark:bg-slate-900" onClick={e => e.stopPropagation()}>
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white">How did we do?</h3>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Your rating helps us improve.</p>
+            <div className="mt-4 flex justify-center gap-2">
+              {[1,2,3,4,5].map(n => (
+                <button key={n} onClick={() => setRating(n)}
+                  className={`text-3xl transition ${n <= rating ? 'opacity-100 scale-110' : 'opacity-40 hover:opacity-70'}`}>
+                  {n <= rating ? '⭐' : '☆'}
+                </button>
+              ))}
+            </div>
+            <textarea className="input mt-3 w-full text-xs" rows={2} placeholder="Any feedback? (optional)" value={ratingNote} onChange={e => setRatingNote(e.target.value)}/>
+            <div className="mt-3 flex justify-end gap-2">
+              <button className="btn-ghost" onClick={() => setShowRating(false)}>Skip</button>
+              <button className="btn-primary" onClick={() => confirmFixed.mutate()} disabled={confirmFixed.isPending}>
+                {confirmFixed.isPending ? 'Closing…' : rating > 0 ? `Submit ${rating}★ & close` : 'Close without rating'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Closed banner with reopen window */}
+      {isClosed && canReopen && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+          This call is closed. If it came back, you can <button className="font-semibold text-brand-600 hover:underline" onClick={() => { const r = prompt("What's happening now?"); if (r?.trim()) reopen.mutate(r.trim()); }}>reopen it</button>.
+        </div>
+      )}
+
       <div className="grid gap-3 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-3">
-          <div className="rounded-xl bg-white p-5 shadow-sm">
+          <div className="rounded-xl bg-white p-5 shadow-sm dark:bg-slate-900">
             <div className="flex items-center gap-2">
               <StatusPill status={t.status}/>
+              <PriorityPill priority={t.priority}/>
               <span className="text-xs text-slate-400">Logged {new Date(t.createdAt).toLocaleString()}</span>
             </div>
-            <p className="mt-3 whitespace-pre-wrap text-sm text-slate-700">
+            <p className="mt-3 whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-200">
               {t.description || <em className="text-slate-400">No description</em>}
             </p>
           </div>
+
+          {/* Timeline — comments + attachments interleaved by date */}
           {t.comments?.length > 0 && (
-            <div className="rounded-xl bg-white p-5 shadow-sm">
-              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">Updates from IT</h3>
+            <div className="rounded-xl bg-white p-5 shadow-sm dark:bg-slate-900">
+              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Conversation</h3>
               <div className="space-y-2">
-                {t.comments.map((c: any) => (
-                  <div key={c.id} className="rounded-lg bg-slate-50 p-3 text-xs">
-                    <div className="mb-1 flex justify-between text-slate-400">
-                      <span className="font-semibold text-slate-700">{c.author?.fullName ?? 'IT'}</span>
-                      <span>{new Date(c.createdAt).toLocaleString()}</span>
+                {t.comments.map((c: any) => {
+                  const isMine = c.author?.id === me.data?.userId;
+                  return (
+                    <div key={c.id}
+                      className={`rounded-lg p-3 text-xs ${isMine ? 'ml-6 bg-brand-50 dark:bg-brand-950/30' : 'mr-6 bg-slate-50 dark:bg-slate-800'}`}>
+                      <div className="mb-1 flex justify-between text-slate-400">
+                        <span className={`font-semibold ${isMine ? 'text-brand-700 dark:text-brand-300' : 'text-slate-700 dark:text-slate-300'}`}>
+                          {c.author?.fullName ?? (isMine ? 'You' : 'IT')}
+                        </span>
+                        <span>{new Date(c.createdAt).toLocaleString()}</span>
+                      </div>
+                      <p className="whitespace-pre-wrap text-slate-700 dark:text-slate-200">{c.body}</p>
                     </div>
-                    <p className="whitespace-pre-wrap text-slate-700">{c.body}</p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
+
+          {/* Reply composer */}
+          {canReply && (
+            <div className="rounded-xl bg-white p-4 shadow-sm dark:bg-slate-900">
+              <textarea className="input w-full" rows={3} placeholder="Reply to IT…"
+                value={reply} onChange={e => setReply(e.target.value)}/>
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <label className="flex cursor-pointer items-center gap-1 text-xs text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
+                    📎 Attach
+                    <input type="file" accept="image/*,application/pdf,.txt,.log" className="hidden"
+                      onChange={e => { const f = e.target.files?.[0]; if (f) uploadPhoto(f); e.target.value=''; }}/>
+                  </label>
+                  <VoiceDictateButton onText={(text) => setReply((p) => (p ? p + ' ' : '') + text)}/>
+                </div>
+                <button className="btn-primary" disabled={addComment.isPending || sending || !reply.trim()} onClick={() => addComment.mutate()}>
+                  {addComment.isPending ? 'Sending…' : 'Send reply'}
+                </button>
+              </div>
+              {sending && <div className="mt-2 text-[11px] text-slate-400">Uploading…</div>}
+            </div>
+          )}
+
+          {/* Attachments listed below the timeline */}
+          {t.attachments?.length > 0 && (
+            <div className="rounded-xl bg-white p-4 shadow-sm dark:bg-slate-900">
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Attachments</h3>
+              <ul className="space-y-1">
+                {t.attachments.map((a: any) => (
+                  <li key={a.id}>
+                    <button className="flex w-full items-center justify-between rounded-md px-2 py-1 text-xs text-sky-700 hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-950/40"
+                      onClick={async () => {
+                        const { data } = await api.get(`/portal/tickets/${id}/attachments/${a.id}/download-url`);
+                        window.open(data.url, '_blank');
+                      }}>
+                      <span className="flex items-center gap-1.5">📎 {a.filename}</span>
+                      <span className="text-[10px] text-slate-400">{(a.sizeBytes / 1024).toFixed(0)} KB</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
-        <aside>
+
+        <aside className="space-y-3">
           <WidgetHeader title="Assigned Technician"/>
           {t.assignedTo ? (
-            <div className="mt-2 rounded-xl bg-white p-4 shadow-sm">
+            <div className="rounded-xl bg-white p-4 shadow-sm dark:bg-slate-900">
               <div className="flex items-center gap-3">
                 <PresenceAvatar u={{ fullName: t.assignedTo.fullName }} size="lg"/>
-                <div>
-                  <div className="font-semibold text-slate-900">{t.assignedTo.fullName}</div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-semibold text-slate-900 dark:text-white">{t.assignedTo.fullName}</div>
                   <div className="text-xs text-slate-400">IT</div>
                 </div>
               </div>

@@ -22,9 +22,10 @@ import { LegacyImportController } from './legacy-import.controller';
 import { OnCallService } from './oncall.service';
 import { OnCallController } from './oncall.controller';
 import { DiscoveryModule } from '../discovery/discovery.module';
+import { NotifyModule } from '../notify/notify.module';
 
 @Module({
-  imports: [DiscoveryModule],
+  imports: [DiscoveryModule, NotifyModule],
   controllers: [
     TicketsController, HelpdeskExternalController, PublicHelpdeskController,
     HelpdeskWebhooksController, CannedResponsesController, HelpdeskV3Controller,

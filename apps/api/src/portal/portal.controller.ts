@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../common/guards/jwt.guard';
 import { PrismaService } from '../prisma/prisma.service';
 import { PortalScopeService, computePresence } from './portal.service';
 import { NotifyService } from '../notify/notify.service';
+import { StorageService } from '../storage/storage.service';
 
 /**
  * Store Portal API.
@@ -32,6 +33,7 @@ export class PortalController {
     private prisma: PrismaService,
     private scope: PortalScopeService,
     private notify: NotifyService,
+    private storage: StorageService,
   ) {}
 
   // ---------- Identity + scope ----------
@@ -340,7 +342,7 @@ export class PortalController {
     return ticket;
   }
 
-  /** Single ticket detail - comments, events. */
+  /** Single ticket detail - comments, attachments, status flags. */
   @Get('tickets/:id')
   async ticketDetail(@Req() req: any, @Param('id') id: string) {
     const userId = req.user?.sub as string;
@@ -349,20 +351,247 @@ export class PortalController {
       where: { id, storeId: { in: storeIds } },
       include: {
         store: { select: { code: true, name: true } },
-        assignedTo: { select: { fullName: true } },
-        reporter:   { select: { fullName: true } },
+        assignedTo: { select: { id: true, fullName: true, phone: true, email: true } },
+        reporter:   { select: { id: true, fullName: true } },
         comments: {
           where: { isInternal: false },
           orderBy: { createdAt: 'asc' },
           select: {
             id: true, body: true, createdAt: true,
-            author: { select: { fullName: true } },
+            author: { select: { id: true, fullName: true } },
           },
+        },
+        attachments: {
+          select: { id: true, filename: true, sizeBytes: true, createdAt: true,
+                    uploadedBy: { select: { id: true, fullName: true } } },
+          orderBy: { createdAt: 'asc' },
         },
       },
     });
     if (!t) throw new BadRequestException('ticket not found or outside scope');
     return t;
+  }
+
+  // ---------- Ticket interactions (reply, attachments, status) ----------
+
+  /** Store/AM user replies to a ticket. External comment only (never internal).
+   *  Also flips the ticket from WAITING_ON_USER back to IN_PROGRESS so the
+   *  assigned tech sees "store responded". */
+  @Post('tickets/:id/comment')
+  async addTicketComment(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() body: { text: string },
+  ) {
+    const userId = req.user?.sub as string;
+    const storeIds = await this.ensureScope(userId, req);
+    const text = body.text?.trim();
+    if (!text) throw new BadRequestException('text is required');
+
+    const t = await this.prisma.ticket.findFirst({
+      where: { id, storeId: { in: storeIds } },
+      select: { id: true, status: true, assignedToId: true, reporterId: true, subject: true, code: true, waitingOnUserSinceAt: true, totalWaitingMs: true },
+    });
+    if (!t) throw new BadRequestException('ticket not found or outside scope');
+    if (['CLOSED'].includes(t.status)) throw new BadRequestException('cannot reply to a closed ticket - reopen it first');
+
+    const comment = await this.prisma.ticketComment.create({
+      data: { ticketId: id, authorId: userId, body: text.slice(0, 4000), isInternal: false },
+    });
+
+    // If the ticket was waiting on the user, record the paused duration and
+    // flip it back to IN_PROGRESS so the tech sees "store has responded".
+    if (t.status === 'WAITING_ON_USER') {
+      const pausedMs = t.waitingOnUserSinceAt ? Date.now() - t.waitingOnUserSinceAt.getTime() : 0;
+      await this.prisma.ticket.update({
+        where: { id },
+        data: {
+          status: 'IN_PROGRESS',
+          waitingOnUserSinceAt: null,
+          totalWaitingMs: (t.totalWaitingMs ?? 0) + pausedMs,
+        },
+      });
+    }
+
+    // Push notification to the assigned tech.
+    try { await this.notify?.notifyTicketReply?.(id); } catch { /* best effort */ }
+    return comment;
+  }
+
+  /** Store confirms a RESOLVED ticket is actually fixed → sets CLOSED and
+   *  clears SLA. Only valid on RESOLVED tickets. */
+  @Post('tickets/:id/confirm-resolved')
+  async confirmResolved(@Req() req: any, @Param('id') id: string, @Body() body: { rating?: number; comment?: string }) {
+    const userId = req.user?.sub as string;
+    const storeIds = await this.ensureScope(userId, req);
+    const t = await this.prisma.ticket.findFirst({
+      where: { id, storeId: { in: storeIds } },
+      select: { id: true, status: true },
+    });
+    if (!t) throw new BadRequestException('ticket not found or outside scope');
+    if (t.status !== 'RESOLVED') throw new BadRequestException('ticket is not in RESOLVED state');
+
+    const rating = typeof body.rating === 'number' && body.rating >= 1 && body.rating <= 5 ? body.rating : null;
+    return this.prisma.ticket.update({
+      where: { id },
+      data: {
+        status: 'CLOSED',
+        closedAt: new Date(),
+        ...(rating !== null && { satisfactionRating: rating, satisfactionAt: new Date() }),
+        ...(body.comment && { satisfactionComment: body.comment.trim().slice(0, 1000) }),
+      },
+    });
+  }
+
+  /** Store flags a resolved ticket as not actually fixed → REOPENED, routed
+   *  back to the same tech. Reports why in a visible comment. */
+  @Post('tickets/:id/reopen')
+  async reopenTicket(@Req() req: any, @Param('id') id: string, @Body() body: { reason?: string }) {
+    const userId = req.user?.sub as string;
+    const storeIds = await this.ensureScope(userId, req);
+    const t = await this.prisma.ticket.findFirst({
+      where: { id, storeId: { in: storeIds } },
+      select: { id: true, status: true, reopenCount: true, closedAt: true },
+    });
+    if (!t) throw new BadRequestException('ticket not found or outside scope');
+    if (!['RESOLVED', 'CLOSED'].includes(t.status)) {
+      throw new BadRequestException('only resolved/closed tickets can be reopened');
+    }
+    // Reopen window: 30 days after close.
+    if (t.closedAt && Date.now() - t.closedAt.getTime() > 30 * 24 * 3600 * 1000) {
+      throw new BadRequestException('this ticket is too old to reopen - please log a new call');
+    }
+    const reason = body.reason?.trim();
+    const updated = await this.prisma.ticket.update({
+      where: { id },
+      data: {
+        status: 'REOPENED',
+        reopenedAt: new Date(),
+        reopenCount: (t.reopenCount ?? 0) + 1,
+        closedAt: null,
+        resolvedAt: null,
+      },
+    });
+    if (reason) {
+      await this.prisma.ticketComment.create({
+        data: {
+          ticketId: id, authorId: userId, isInternal: false,
+          body: `🔁 Store reopened the call.\n\nReason: ${reason.slice(0, 2000)}`,
+        },
+      });
+    }
+    try { await this.notify?.notifyTicketReply?.(id); } catch { /* best effort */ }
+    return updated;
+  }
+
+  // ---------- Attachments ----------
+
+  /** Mint a presigned upload URL so the browser can PUT a photo/file
+   *  straight into MinIO. Then call POST /tickets/:id/attachment-complete
+   *  with the storageKey to register it. */
+  @Post('tickets/:id/attachment-upload-url')
+  async attachmentUploadUrl(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() body: { filename: string; contentType?: string; sizeBytes?: number },
+  ) {
+    const userId = req.user?.sub as string;
+    const storeIds = await this.ensureScope(userId, req);
+    const t = await this.prisma.ticket.findFirst({
+      where: { id, storeId: { in: storeIds } },
+      select: { id: true, code: true },
+    });
+    if (!t) throw new BadRequestException('ticket not found or outside scope');
+    if (!body.filename) throw new BadRequestException('filename required');
+    if (body.sizeBytes && body.sizeBytes > 25 * 1024 * 1024) {
+      throw new BadRequestException('file too large (max 25 MB)');
+    }
+    // Sanitize filename, keep extension.
+    const safe = body.filename.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+    const storageKey = `helpdesk/attachments/${t.id}/${Date.now()}-${safe}`;
+    const uploadUrl = await this.storage.presignedPut(storageKey, 600);
+    return { storageKey, uploadUrl };
+  }
+
+  @Post('tickets/:id/attachment-complete')
+  async attachmentComplete(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() body: { storageKey: string; filename: string; sizeBytes: number; contentType?: string },
+  ) {
+    const userId = req.user?.sub as string;
+    const storeIds = await this.ensureScope(userId, req);
+    const t = await this.prisma.ticket.findFirst({
+      where: { id, storeId: { in: storeIds } },
+      select: { id: true },
+    });
+    if (!t) throw new BadRequestException('ticket not found or outside scope');
+    const att = await this.prisma.ticketAttachment.create({
+      data: {
+        ticketId: id,
+        uploadedById: userId,
+        filename: body.filename.slice(0, 200),
+        storageKey: body.storageKey,
+        sizeBytes: body.sizeBytes,
+        contentType: body.contentType?.slice(0, 100),
+      },
+    });
+    // Also post a visible comment so the tech sees it in the timeline.
+    await this.prisma.ticketComment.create({
+      data: {
+        ticketId: id, authorId: userId, isInternal: false,
+        body: `📎 Attached: ${body.filename}`,
+      },
+    });
+    try { await this.notify?.notifyTicketReply?.(id); } catch { /* best effort */ }
+    return att;
+  }
+
+  @Get('tickets/:id/attachments/:attachmentId/download-url')
+  async attachmentDownloadUrl(@Req() req: any, @Param('id') id: string, @Param('attachmentId') attId: string) {
+    const userId = req.user?.sub as string;
+    const storeIds = await this.ensureScope(userId, req);
+    const att = await this.prisma.ticketAttachment.findFirst({
+      where: { id: attId, ticketId: id, ticket: { storeId: { in: storeIds } } },
+    });
+    if (!att) throw new BadRequestException('attachment not found or outside scope');
+    const url = await this.storage.presignedGet(att.storageKey, 300);
+    return { url };
+  }
+
+  // ---------- KB deflection ----------
+
+  /** Suggest KB articles matching the picked category. Shown above the
+   *  description box so stores can self-fix before logging. */
+  @Get('issue-types/:id/kb-suggestions')
+  async kbSuggestions(@Req() req: any, @Param('id') categoryId: string) {
+    this.requirePortalRole((req.user?.role ?? '').toUpperCase());
+    const cat = await this.prisma.ticketCategory.findUnique({
+      where: { id: categoryId }, select: { code: true, name: true, preferredSkill: true },
+    });
+    if (!cat) return [];
+    // Prefer direct category link (KB article categoryId matches), then fall
+    // back to tag-based fuzzy match.
+    const direct = await this.prisma.kbArticle.findMany({
+      where: { isPublished: true, categoryId: categoryId },
+      select: { id: true, slug: true, title: true, body: true, helpfulYes: true },
+      take: 4,
+      orderBy: { helpfulYes: 'desc' },
+    });
+    if (direct.length) return direct.map(short);
+
+    const tokens = [cat.code, cat.preferredSkill].filter(Boolean) as string[];
+    if (!tokens.length) return [];
+    const fuzzy = await this.prisma.kbArticle.findMany({
+      where: {
+        isPublished: true,
+        OR: tokens.map((t) => ({ tags: { contains: t, mode: 'insensitive' as const } })),
+      },
+      select: { id: true, slug: true, title: true, body: true, helpfulYes: true },
+      take: 4,
+      orderBy: { helpfulYes: 'desc' },
+    });
+    return fuzzy.map(short);
   }
 
   // ---------- Repairs ----------
@@ -579,6 +808,12 @@ function ticketStatusFilter(s: string): any | null {
     case 'all':         return null;
     default:            return null;
   }
+}
+
+/** Compress KB article body down to a ~160-char summary for the list. */
+function short(a: { id: string; slug: string; title: string; body: string; helpfulYes: number }) {
+  const summary = (a.body ?? '').replace(/[#>*`_\[\]()]/g, '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  return { id: a.id, slug: a.slug, title: a.title, summary, helpful: a.helpfulYes };
 }
 
 /** Mint the next sequential code. Cheap and collision-safe for our scale. */

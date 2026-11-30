@@ -68,6 +68,46 @@ export class NotifyService implements OnModuleInit {
     return { sent, total: subs.length };
   }
 
+  /** Called when a ticket gets a new external (non-internal) comment. Pushes
+   *  to the assigned tech so they see "store replied" immediately. For
+   *  store-side replies this is the main feedback loop. */
+  async notifyTicketReply(ticketId: string) {
+    if (!this.configured) return;
+    const t = await this.prisma.ticket.findUnique({
+      where: { id: ticketId },
+      select: {
+        id: true, code: true, subject: true, assignedToId: true, reporterId: true,
+        store: { select: { code: true } },
+        comments: {
+          where: { isInternal: false }, orderBy: { createdAt: 'desc' }, take: 1,
+          select: { body: true, authorId: true, author: { select: { fullName: true } } },
+        },
+      },
+    });
+    if (!t || !t.comments.length) return;
+    const latest = t.comments[0];
+
+    // Push to the OPPOSITE party:
+    //  - If the latest comment was written by IT (not the reporter), notify the reporter.
+    //  - If written by the store reporter, notify the assigned tech.
+    const recipient = latest.authorId === t.reporterId ? t.assignedToId : t.reporterId;
+    if (!recipient) return;
+
+    // Store users land on /portal/calls/:id, techs on /helpdesk/:id.
+    const isStoreReply = latest.authorId === t.reporterId;  // store wrote it → notify tech
+    const recipientIsStore = !isStoreReply;                 // tech wrote it → notify store
+    await this.sendToUser(recipient, {
+      title: recipientIsStore ? `IT replied on ${t.code}` : `${t.code} · Store replied`,
+      body:  (latest.body ?? '').slice(0, 180),
+      tag:   `ticket-${t.id}-reply`,
+      icon:  '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      url:   recipientIsStore ? `/portal/calls/${t.id}` : `/helpdesk/${t.id}`,
+      sound: 'standard',
+      vibrate: [120, 60, 120],
+    }).catch(() => {});
+  }
+
   /** Entry point called by /portal/tickets POST. Resolves the technician
    *  who will handle this ticket (assigned if set, else the on-call tech
    *  for the ticket's area), then pushes a notification to all their

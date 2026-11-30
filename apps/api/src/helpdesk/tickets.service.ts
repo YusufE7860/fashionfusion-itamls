@@ -7,6 +7,7 @@ import { HelpdeskRoutingService } from './routing.service';
 import { HelpdeskWebhooksService } from './webhooks.service';
 import { BusinessHoursService } from './business-hours.service';
 import { HelpdeskV3Service } from './helpdesk-v3.service';
+import { NotifyService } from '../notify/notify.service';
 
 function escapeHtml(s: string) {
   return (s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]!));
@@ -83,6 +84,7 @@ export class TicketsService {
     private webhooks: HelpdeskWebhooksService,
     private businessHours: BusinessHoursService,
     private v3: HelpdeskV3Service,
+    private notify: NotifyService,
   ) {}
 
   /** Snapshot a ticket for webhook payloads (lean shape — no comments/events). */
@@ -615,6 +617,10 @@ export class TicketsService {
     // (identified on the ticket itself) — notifyComment handles both.
     const notifyId = isTech ? ticket.reporterId : ticket.assignedToId;
     if (!isInternal) this.notifyComment(id, notifyId, body.trim(), isTech).catch(() => {});
+
+    // Web Push: fire-and-forget. notifyTicketReply works out who to notify
+    // from the latest comment's author (opposite of whoever wrote it).
+    if (!isInternal) this.notify.notifyTicketReply(id).catch(() => {});
 
     // @mentions — parse body, add mentioned users as watchers, email them.
     // Non-fatal if any step errors.
