@@ -163,19 +163,20 @@ export function GetStarted({ role, onClose }: Props) {
   );
 }
 
-/** localStorage key used to track whether this user has seen Get Started. */
-const SEEN_KEY = 'itamls-portal-getstarted-seen';
+/** localStorage key prefix. We suffix per-user so a brand-new user on a shared
+ *  device still sees the walkthrough even if a previous user ran it before. */
+const SEEN_KEY_PREFIX = 'itamls-portal-getstarted-seen:';
 
-/** Call at mount to decide whether to auto-open Get Started. */
-export function shouldAutoShow(): boolean {
+/** Call at mount to decide whether to auto-open Get Started for THIS user. */
+export function shouldAutoShow(userId: string): boolean {
   try {
-    return !localStorage.getItem(SEEN_KEY);
+    return !localStorage.getItem(SEEN_KEY_PREFIX + userId);
   } catch {
     return false;
   }
 }
 
-/** Mark Get Started as seen so it doesn't auto-open again. */
-export function markSeen() {
-  try { localStorage.setItem(SEEN_KEY, new Date().toISOString()); } catch { /* ignore */ }
+/** Mark Get Started as seen for a specific user so it doesn't auto-open again. */
+export function markSeen(userId: string) {
+  try { localStorage.setItem(SEEN_KEY_PREFIX + userId, new Date().toISOString()); } catch { /* ignore */ }
 }

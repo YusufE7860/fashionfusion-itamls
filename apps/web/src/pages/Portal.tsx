@@ -26,6 +26,7 @@ import { useAuth } from '../store/auth';
 import { useTheme } from '../store/theme';
 import { SkeletonList, SkeletonCard, IconBadge } from '../components/portal/Skeleton';
 import { GetStarted, shouldAutoShow, markSeen } from '../components/portal/GetStarted';
+import { ForceChangePasswordModal } from '../components/ForceChangePasswordModal';
 
 // =========================================================================
 // Routes + Layout
@@ -65,11 +66,11 @@ function PortalLayout() {
     return () => { /* don't strip on unmount - other pages share <html> */ };
   }, [theme.mode]);
 
-  // Auto-open Get Started once per device - only after /me loads so we know
-  // which role variant to show. Also skip if the user has already closed it
-  // before (tracked in localStorage).
+  // Auto-open Get Started once per USER (not per device) - only after /me
+  // loads so we know which role variant to show + so a newly-created user on
+  // a shared PC still sees the walkthrough even if someone else ran it before.
   useEffect(() => {
-    if (me.data && shouldAutoShow()) setShowGetStarted(true);
+    if (me.data && shouldAutoShow(me.data.userId)) setShowGetStarted(true);
   }, [me.data]);
 
   return (
@@ -147,10 +148,13 @@ function PortalLayout() {
       <main className="mx-auto max-w-7xl p-4">
         <Outlet />
       </main>
+      {/* Blocking modal if admin set mustChangePassword on the user. Same component
+          the admin app uses - works out of the box inside the portal too. */}
+      <ForceChangePasswordModal />
       {showGetStarted && me.data && (
         <GetStarted
           role={(me.data.role?.toUpperCase() === 'AREA_MANAGER' ? 'AREA_MANAGER' : 'STORE_MANAGER') as any}
-          onClose={() => { markSeen(); setShowGetStarted(false); }}
+          onClose={() => { markSeen(me.data!.userId); setShowGetStarted(false); }}
         />
       )}
     </div>
