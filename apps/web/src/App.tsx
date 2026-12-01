@@ -58,6 +58,7 @@ import { HelpdeskReports } from './pages/HelpdeskReports';
 import { HelpdeskAdmin } from './pages/HelpdeskAdmin';
 import { HelpdeskBusinessHours } from './pages/HelpdeskBusinessHours';
 import { HelpdeskAnalytics } from './pages/HelpdeskAnalytics';
+import { HelpdeskTechKpis } from './pages/HelpdeskTechKpis';
 import { HelpdeskAudit } from './pages/HelpdeskAudit';
 import { HelpdeskExports } from './pages/HelpdeskExports';
 import { HelpdeskImport } from './pages/HelpdeskImport';
@@ -184,6 +185,7 @@ export function App() {
         <Route path="helpdesk/admin"          element={<HelpdeskAdmin />} />
         <Route path="helpdesk/business-hours" element={<HelpdeskBusinessHours />} />
         <Route path="helpdesk/analytics"      element={<HelpdeskAnalytics />} />
+        <Route path="helpdesk/tech-kpis"      element={<HelpdeskTechKpis />} />
         <Route path="helpdesk/audit"          element={<HelpdeskAudit />} />
         <Route path="helpdesk/exports"        element={<HelpdeskExports />} />
         <Route path="helpdesk/import"         element={<HelpdeskImport />} />

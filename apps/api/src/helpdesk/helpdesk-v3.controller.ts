@@ -139,6 +139,13 @@ export class HelpdeskV3Controller {
   @RequirePermissions(Permissions.TicketsReports)
   repeatOffenders() { return this.svc.repeatOffenders(); }
 
+  /** Per-technician KPI table for the admin UI. Accepts ?period=7d|30d|90d. */
+  @Get('metrics/technicians')
+  @RequirePermissions(Permissions.TicketsReports)
+  technicians(@Query('period') period?: string) {
+    return this.svc.technicianKpis(period ?? '30d');
+  }
+
   // ---------- Audit log viewer ----------
   @Get('audit')
   @RequirePermissions(Permissions.AuditLogRead)

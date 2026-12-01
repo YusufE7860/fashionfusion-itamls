@@ -57,6 +57,7 @@ const NAV: NavEntry[] = [
     { to: '/helpdesk/kb',             label: 'Knowledge base' },
     { to: '/helpdesk/reports',        label: 'Reports' },
     { to: '/helpdesk/analytics',      label: 'Analytics' },
+    { to: '/helpdesk/tech-kpis',      label: 'Technician KPIs' },
     { to: '/helpdesk/exports',        label: 'Report templates' },
     { to: '/helpdesk/audit',          label: 'Audit log' },
     { to: '/helpdesk/import',         label: 'Import legacy tickets' },

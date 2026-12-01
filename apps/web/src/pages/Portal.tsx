@@ -25,6 +25,7 @@ import { api } from '../api/client';
 import { useAuth } from '../store/auth';
 import { useTheme } from '../store/theme';
 import { SkeletonList, SkeletonCard, IconBadge } from '../components/portal/Skeleton';
+import { GetStarted, shouldAutoShow, markSeen } from '../components/portal/GetStarted';
 
 // =========================================================================
 // Routes + Layout
@@ -53,6 +54,7 @@ function PortalLayout() {
   const navigate = useNavigate();
   const logout = useAuth((s) => s.logout);
   const theme = useTheme();
+  const [showGetStarted, setShowGetStarted] = useState(false);
 
   // Flip the .dark class on <html> so Tailwind's dark: variants kick in.
   // Also persist it (theme store already does), so refresh keeps the choice.
@@ -62,6 +64,13 @@ function PortalLayout() {
     else                        el.classList.remove('dark');
     return () => { /* don't strip on unmount - other pages share <html> */ };
   }, [theme.mode]);
+
+  // Auto-open Get Started once per device - only after /me loads so we know
+  // which role variant to show. Also skip if the user has already closed it
+  // before (tracked in localStorage).
+  useEffect(() => {
+    if (me.data && shouldAutoShow()) setShowGetStarted(true);
+  }, [me.data]);
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-slate-100 text-slate-800 transition-colors
@@ -109,6 +118,14 @@ function PortalLayout() {
               </div>
             )}
             <button
+              onClick={() => setShowGetStarted(true)}
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800
+                         dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white"
+              title="Get started / show the walkthrough again"
+            >
+              <HelpCircle size={13}/>
+            </button>
+            <button
               onClick={theme.toggle}
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800
                          dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white"
@@ -130,6 +147,12 @@ function PortalLayout() {
       <main className="mx-auto max-w-7xl p-4">
         <Outlet />
       </main>
+      {showGetStarted && me.data && (
+        <GetStarted
+          role={(me.data.role?.toUpperCase() === 'AREA_MANAGER' ? 'AREA_MANAGER' : 'STORE_MANAGER') as any}
+          onClose={() => { markSeen(); setShowGetStarted(false); }}
+        />
+      )}
     </div>
   );
 }

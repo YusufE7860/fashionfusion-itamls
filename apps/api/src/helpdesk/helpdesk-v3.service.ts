@@ -711,4 +711,106 @@ export class HelpdeskV3Service {
     }
     return this.listSkills(userId);
   }
+
+  // ============================================================
+  //  Per-technician KPIs (live dashboard)
+  // ============================================================
+
+  /** Rich per-tech KPI table. One row per active IT user, with:
+   *   - volume: assigned / resolved / open
+   *   - SLA: breach rate
+   *   - speed: avg first-response, avg time-to-resolve (minus waiting time)
+   *   - quality: FCR %, CSAT avg, reopen rate
+   *   - presence: current online/away/busy state
+   */
+  async technicianKpis(period: '7d' | '30d' | '90d' | string) {
+    const days = period === '7d' ? 7 : period === '90d' ? 90 : 30;
+    const since = new Date(Date.now() - days * 86400000);
+
+    // Big single query - cheaper than N round-trips.
+    const rows = await this.prisma.$queryRawUnsafe<any[]>(`
+      SELECT
+        u.id, u."fullName", u.email, u."lastActiveAt", u."presenceStatus", u."presenceSetAt",
+        r.code AS role,
+        COUNT(t.id) FILTER (WHERE t."createdAt" >= $1)::int                                   AS assigned,
+        COUNT(t.id) FILTER (WHERE t."resolvedAt" IS NOT NULL AND t."resolvedAt" >= $1)::int   AS resolved,
+        COUNT(t.id) FILTER (WHERE t.status NOT IN ('RESOLVED','CLOSED'))::int                 AS open_now,
+        COUNT(t.id) FILTER (
+          WHERE (t."slaBreachedResponse" OR t."slaBreachedResolve")
+            AND t."createdAt" >= $1
+        )::int                                                                                AS sla_breaches,
+        AVG(EXTRACT(EPOCH FROM (t."firstResponseAt" - t."createdAt"))) FILTER (
+          WHERE t."firstResponseAt" IS NOT NULL AND t."createdAt" >= $1
+        )::int                                                                                AS avg_first_response_s,
+        AVG(
+          EXTRACT(EPOCH FROM (t."resolvedAt" - t."createdAt")) - COALESCE(t."totalWaitingMs",0)/1000.0
+        ) FILTER (WHERE t."resolvedAt" IS NOT NULL AND t."resolvedAt" >= $1)::int             AS avg_active_resolve_s,
+        COUNT(t.id) FILTER (
+          WHERE t."isFirstContactResolution" = TRUE AND t."resolvedAt" >= $1
+        )::int                                                                                AS fcr_count,
+        AVG(t."satisfactionRating") FILTER (
+          WHERE t."satisfactionRating" IS NOT NULL AND t."satisfactionAt" >= $1
+        )::numeric(3,2)                                                                       AS avg_csat,
+        COUNT(t.id) FILTER (
+          WHERE t."reopenCount" > 0 AND t."resolvedAt" >= $1
+        )::int                                                                                AS reopened,
+        SUM(t."labourMinutes") FILTER (WHERE t."resolvedAt" >= $1)::int                       AS labour_min
+      FROM "User" u
+      JOIN "Role" r ON r.id = u."roleId"
+      LEFT JOIN "Ticket" t ON t."assignedToId" = u.id
+      WHERE u."isActive" = TRUE
+        AND r.code IN ('TECHNICIAN','IT_MANAGER','ADMINISTRATOR')
+      GROUP BY u.id, u."fullName", u.email, u."lastActiveAt", u."presenceStatus", u."presenceSetAt", r.code
+      ORDER BY resolved DESC NULLS LAST, assigned DESC NULLS LAST
+    `, since);
+
+    // Derive the percentages + presence here (cleaner than SQL case-trees).
+    return rows.map((r) => {
+      const slaCompliance = r.assigned > 0 ? Math.round((1 - r.sla_breaches / r.assigned) * 100) : null;
+      const fcrRate       = r.resolved > 0 ? Math.round((r.fcr_count / r.resolved) * 100) : null;
+      const reopenRate    = r.resolved > 0 ? Math.round((r.reopened / r.resolved) * 100) : null;
+      return {
+        id: r.id,
+        fullName: r.fullName,
+        email: r.email,
+        role: r.role,
+        presence: this.computePresence(r),
+        volume: {
+          assigned: r.assigned ?? 0,
+          resolved: r.resolved ?? 0,
+          openNow:  r.open_now ?? 0,
+        },
+        sla: {
+          breaches: r.sla_breaches ?? 0,
+          compliancePct: slaCompliance,
+        },
+        speed: {
+          avgFirstResponseMinutes:   r.avg_first_response_s ? Math.round(r.avg_first_response_s / 60) : null,
+          avgActiveResolveHours:     r.avg_active_resolve_s ? +(r.avg_active_resolve_s / 3600).toFixed(1) : null,
+        },
+        quality: {
+          fcrPct:     fcrRate,
+          csatAvg:    r.avg_csat ? +Number(r.avg_csat).toFixed(2) : null,
+          reopenPct:  reopenRate,
+        },
+        labourHours: r.labour_min ? +(r.labour_min / 60).toFixed(1) : 0,
+      };
+    });
+  }
+
+  /** Mirror of PortalService.computePresence - kept here to avoid cross-module
+   *  coupling from the helpdesk side. */
+  private computePresence(u: { lastActiveAt?: Date | null; presenceStatus?: string | null; presenceSetAt?: Date | null }) {
+    const now = Date.now();
+    if (u.presenceStatus && u.presenceSetAt
+        && now - u.presenceSetAt.getTime() < 60 * 60 * 1000
+        && ['AVAILABLE','BUSY','LUNCH','AWAY'].includes(u.presenceStatus)) {
+      return u.presenceStatus;
+    }
+    if (!u.lastActiveAt) return 'AWAY';
+    const idle = now - u.lastActiveAt.getTime();
+    if (idle < 5  * 60 * 1000) return 'AVAILABLE';
+    if (idle < 30 * 60 * 1000) return 'LUNCH';
+    return 'AWAY';
+  }
 }
