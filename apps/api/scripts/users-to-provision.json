@@ -1,0 +1,881 @@
+{
+  "stores": [
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0201",
+      "email": "alberton@fashionfusion.co.za",
+      "fullName": "Alberton",
+      "areaManager": "Muhammed Khan",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0225",
+      "email": "atterburymall@fashionfusion.co.za",
+      "fullName": "Atterbury Mall",
+      "areaManager": "Priscilla Moagi",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0186",
+      "email": "bellville@fashionfusion.co.za",
+      "fullName": "Bellville",
+      "areaManager": "Imtiyaz Hatia",
+      "region": "Western Cape",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0191",
+      "email": "bethal@fashionfusion.co.za",
+      "fullName": "Bethal",
+      "areaManager": "Muhammed Khan",
+      "region": "Mpumalanga",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0197",
+      "email": "bloemcentralpark@fashionfusion.co.za",
+      "fullName": "Bloem Central Park",
+      "areaManager": "Imtiyaz Hatia",
+      "region": "Free State",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0122",
+      "email": "bloemfontein@fashionfusion.co.za",
+      "fullName": "Bloemfontein",
+      "areaManager": "Imtiyaz Hatia",
+      "region": "Free State",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0210",
+      "email": "bloemfonteinplaza@fashionfusion.co.za",
+      "fullName": "Bloemfontein Plaza",
+      "areaManager": "Imtiyaz Hatia",
+      "region": "Free State",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0163",
+      "email": "boardwalk@fashionfusion.co.za",
+      "fullName": "Boardwalk",
+      "areaManager": "Sudhir Nandkumar",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0202",
+      "email": "boksburg@fashionfusion.co.za",
+      "fullName": "Boksburg",
+      "areaManager": "Muhammed Khan",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0223",
+      "email": "bridgecitymall@fashionfusion.co.za",
+      "fullName": "Bridge City Mall",
+      "areaManager": "Sudhir Nandkumar",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0151",
+      "email": "burgersfort@fashionfusion.co.za",
+      "fullName": "Burgersfort",
+      "areaManager": "Ismail Khumalo",
+      "region": "Limpopo",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0221",
+      "email": "butterworthmall@fashionfusion.co.za",
+      "fullName": "Butterworth Mall",
+      "areaManager": "Jhalil Ally",
+      "region": "Eastern Cape",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0183",
+      "email": "capetown@fashionfusion.co.za",
+      "fullName": "Cape Town",
+      "areaManager": "Imtiyaz Hatia",
+      "region": "Western Cape",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0179",
+      "email": "capetowncbd@fashionfusion.co.za",
+      "fullName": "Cape Town CBD",
+      "areaManager": "Imtiyaz Hatia",
+      "region": "Western Cape",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0169",
+      "email": "chatsworth@fashionfusion.co.za",
+      "fullName": "Chatsworth",
+      "areaManager": "Namitha Ruthenjeeth",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0189",
+      "email": "chrishani@fashionfusion.co.za",
+      "fullName": "Chris Hani",
+      "areaManager": "Jhalil Ally",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0187",
+      "email": "circustriangle@fashionfusion.co.za",
+      "fullName": "Circus Triangle",
+      "areaManager": "Jenny Maharaj",
+      "region": "Eastern Cape",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0192",
+      "email": "claremont@fashionfusion.co.za",
+      "fullName": "Claremont",
+      "areaManager": "",
+      "region": "",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0213",
+      "email": "cresta@fashionfusion.co.za",
+      "fullName": "Cresta",
+      "areaManager": "Jhalil Ally",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0130",
+      "email": "eastlondon@fashionfusion.co.za",
+      "fullName": "East London",
+      "areaManager": "Jhalil Ally",
+      "region": "Eastern Cape",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0174",
+      "email": "eastrandmall@fashionfusion.co.za",
+      "fullName": "East Rand Mall",
+      "areaManager": "Priscilla Moagi",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0218",
+      "email": "eloffstreet@fashionfusion.co.za",
+      "fullName": "Eloff Street",
+      "areaManager": "Ismail Khumalo",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0217",
+      "email": "empangeni@fashionfusion.co.za",
+      "fullName": "Empangeni",
+      "areaManager": "Sudhir Nandkumar",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0194",
+      "email": "ermelo@fashionfusion.co.za",
+      "fullName": "Ermelo",
+      "areaManager": "Muhammed Khan",
+      "region": "Mpumalanga",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0214",
+      "email": "festival@fashionfusion.co.za",
+      "fullName": "Festival",
+      "areaManager": "Jhalil Ally",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0166",
+      "email": "fieldstreet@fashionfusion.co.za",
+      "fullName": "Field Street",
+      "areaManager": "Namitha Ruthenjeeth",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0161",
+      "email": "galleria@fashionfusion.co.za",
+      "fullName": "Galleria",
+      "areaManager": "Jenny Maharaj",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0195",
+      "email": "gatewaymall@fashionfusion.co.za",
+      "fullName": "Gateway Mall",
+      "areaManager": "Namitha Ruthenjeeth",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0137",
+      "email": "greenacres@fashionfusion.co.za",
+      "fullName": "Greenacres",
+      "areaManager": "Imtiyaz Hatia",
+      "region": "Eastern Cape",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0170",
+      "email": "hillcrest@fashionfusion.co.za",
+      "fullName": "Hillcrest",
+      "areaManager": "Jenny Maharaj",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0135",
+      "email": "kagiso@fashionfusion.co.za",
+      "fullName": "Kagiso",
+      "areaManager": "Jhalil Ally",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0224",
+      "email": "kimberleycbd@fashionfusion.co.za",
+      "fullName": "Kimberley CBD",
+      "areaManager": "Imtiyaz Hatia",
+      "region": "Nothern Cape",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0152",
+      "email": "kingwilliamstown@fashionfusion.co.za",
+      "fullName": "King William's Town",
+      "areaManager": "Jhalil Ally",
+      "region": "Eastern Cape",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0149",
+      "email": "kokstadcbd@fashionfusion.co.za",
+      "fullName": "Kokstad CBD",
+      "areaManager": "Sudhir Nandkumar",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0150",
+      "email": "ladysmith@fashionfusion.co.za",
+      "fullName": "Ladysmith",
+      "areaManager": "Sudhir Nandkumar",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0211",
+      "email": "lakesidemall@fashionfusion.co.za",
+      "fullName": "Lakeside Mall",
+      "areaManager": "Muhammed Khan",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0165",
+      "email": "lister@fashionfusion.co.za",
+      "fullName": "Lister",
+      "areaManager": "Ismail Khumalo",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0158",
+      "email": "lowveld@fashionfusion.co.za",
+      "fullName": "Lowveld",
+      "areaManager": "Ismail Khumalo",
+      "region": "Mpumalanga",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0190",
+      "email": "mallofthembisa@fashionfusion.co.za",
+      "fullName": "Mall of Thembisa",
+      "areaManager": "Muhammed Khan",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0182",
+      "email": "mamelodi@fashionfusion.co.za",
+      "fullName": "Mamelodi",
+      "areaManager": "CLOSED",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0200",
+      "email": "maponyamall@fashionfusion.co.za",
+      "fullName": "Maponya Mall",
+      "areaManager": "Jhalil Ally",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0131",
+      "email": "markade@fashionfusion.co.za",
+      "fullName": "Markade",
+      "areaManager": "Ismail Khumalo",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0123",
+      "email": "matatiele@fashionfusion.co.za",
+      "fullName": "Matatiele",
+      "areaManager": "Jenny Maharaj",
+      "region": "Eastern Cape",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0144",
+      "email": "mthatha@fashionfusion.co.za",
+      "fullName": "Mthatha",
+      "areaManager": "Jenny Maharaj",
+      "region": "Eastern Cape",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0206",
+      "email": "mthathacbd@fashionfusion.co.za",
+      "fullName": "Mthatha CBD (Madeira St)",
+      "areaManager": "Jenny Maharaj",
+      "region": "Eastern Cape",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0113",
+      "email": "newcastle@fashionfusion.co.za",
+      "fullName": "Newcastle",
+      "areaManager": "Sudhir Nandkumar",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0188",
+      "email": "newtown@fashionfusion.co.za",
+      "fullName": "Newtown",
+      "areaManager": "Jhalil Ally",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0220",
+      "email": "pecbd@fashionfusion.co.za",
+      "fullName": "PE CBD",
+      "areaManager": "",
+      "region": "",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0168",
+      "email": "phoenix@fashionfusion.co.za",
+      "fullName": "Phoenix",
+      "areaManager": "Namitha Ruthenjeeth",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0110",
+      "email": "pinewalkcentre@fashionfusion.co.za",
+      "fullName": "Pinewalk Centre",
+      "areaManager": "Jenny Maharaj",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0196",
+      "email": "pmbcbd@fashionfusion.co.za",
+      "fullName": "PMB CBD",
+      "areaManager": "Jenny Maharaj",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0115",
+      "email": "pmbchurchstreet@fashionfusion.co.za",
+      "fullName": "PMB Church Street",
+      "areaManager": "Jenny Maharaj",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0153",
+      "email": "polokwane@fashionfusion.co.za",
+      "fullName": "Polokwane",
+      "areaManager": "Ismail Khumalo",
+      "region": "Limpopo",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0116",
+      "email": "portshepstone@fashionfusion.co.za",
+      "fullName": "Port Shepstone",
+      "areaManager": "Jenny Maharaj",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0212",
+      "email": "presidentvaal@fashionfusion.co.za",
+      "fullName": "President Vaal",
+      "areaManager": "Ismail Khumalo",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0205",
+      "email": "princessmkabayimall@fashionfusion.co.za",
+      "fullName": "Princess Mkabayi Mall",
+      "areaManager": "Sudhir Nandkumar",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0208",
+      "email": "promenademall@fashionfusion.co.za",
+      "fullName": "Promenade Mall",
+      "areaManager": "Ismail Khumalo",
+      "region": "Mpumalanga",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0172",
+      "email": "queenstreet@fashionfusion.co.za",
+      "fullName": "Queen Street",
+      "areaManager": "Priscilla Moagi",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0127",
+      "email": "queenstown@fashionfusion.co.za",
+      "fullName": "Queenstown",
+      "areaManager": "Jhalil Ally",
+      "region": "Eastern Cape",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0181",
+      "email": "secunda@fashionfusion.co.za",
+      "fullName": "Secunda",
+      "areaManager": "Muhammed Khan",
+      "region": "Mpumalanga",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0215",
+      "email": "soshanguve@fashionfusion.co.za",
+      "fullName": "Soshanguve",
+      "areaManager": "Priscilla Moagi",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0175",
+      "email": "southgate@fashionfusion.co.za",
+      "fullName": "Southgate",
+      "areaManager": "Jhalil Ally",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0105",
+      "email": "southwaymall@fashionfusion.co.za",
+      "fullName": "Southway Mall",
+      "areaManager": "Jenny Maharaj",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0133",
+      "email": "soweto@fashionfusion.co.za",
+      "fullName": "Soweto",
+      "areaManager": "Jhalil Ally",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0106",
+      "email": "stamfordhill@fashionfusion.co.za",
+      "fullName": "Stamford Hill",
+      "areaManager": "Namitha Ruthenjeeth",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0119",
+      "email": "stamfordman@fashionfusion.co.za",
+      "fullName": "Stamford Man",
+      "areaManager": "Namitha Ruthenjeeth",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0148",
+      "email": "stangercbd@fashionfusion.co.za",
+      "fullName": "Stanger CBD",
+      "areaManager": "Sudhir Nandkumar",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0203",
+      "email": "taxicentrepolokwane@fashionfusion.co.za",
+      "fullName": "Taxi Centre Polokwane",
+      "areaManager": "Ismail Khumalo",
+      "region": "Limpopo",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0134",
+      "email": "tembisa@fashionfusion.co.za",
+      "fullName": "Tembisa",
+      "areaManager": "Muhammed Khan",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0177",
+      "email": "thohoyandou@fashionfusion.co.za",
+      "fullName": "Thohoyandou",
+      "areaManager": "Ismail Khumalo",
+      "region": "Limpopo",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0183",
+      "email": "tokyo@fashionfusion.co.za",
+      "fullName": "Tokyo",
+      "areaManager": "",
+      "region": "",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0132",
+      "email": "tramshed@fashionfusion.co.za",
+      "fullName": "Tramshed",
+      "areaManager": "Priscilla Moagi",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0146",
+      "email": "ulundi@fashionfusion.co.za",
+      "fullName": "Ulundi",
+      "areaManager": "Sudhir Nandkumar",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0156",
+      "email": "umlazi@fashionfusion.co.za",
+      "fullName": "Umlazi",
+      "areaManager": "Jenny Maharaj",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0112",
+      "email": "verulam@fashionfusion.co.za",
+      "fullName": "Verulam",
+      "areaManager": "Namitha Ruthenjeeth",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0164",
+      "email": "vincentpark@fashionfusion.co.za",
+      "fullName": "Vincent Park",
+      "areaManager": "Jenny Maharaj",
+      "region": "Eastern Cape",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0157",
+      "email": "vryheid@fashionfusion.co.za",
+      "fullName": "Vryheid",
+      "areaManager": "Sudhir Nandkumar",
+      "region": "KZN",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0209",
+      "email": "westgatemall@fashionfusion.co.za",
+      "fullName": "Westgate Mall",
+      "areaManager": "Jhalil Ally",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0219",
+      "email": "wonderparkmall@fashionfusion.co.za",
+      "fullName": "Wonderpark Mall",
+      "areaManager": "Priscilla Moagi",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0141",
+      "email": "woodmead@fashionfusion.co.za",
+      "fullName": "Woodmead",
+      "areaManager": "Priscilla Moagi",
+      "region": "Gauteng",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN0178",
+      "email": "wynberg@fashionfusion.co.za",
+      "fullName": "Wynberg",
+      "areaManager": "Imtiyaz Hatia",
+      "region": "Western Cape",
+      "entity": "FASHION_FUSION"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN2009",
+      "email": "boardwalk@evlv.co.za",
+      "fullName": "Boardwalk",
+      "areaManager": "Sudhir Nandkumar",
+      "region": "KZN",
+      "entity": "EVLV"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN2003",
+      "email": "carlton@evlv.co.za",
+      "fullName": "Carlton",
+      "areaManager": "Ismail Khumalo",
+      "region": "Gauteng",
+      "entity": "EVLV"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN2013",
+      "email": "eastrandmall@evlv.co.za",
+      "fullName": "East Rand Mall",
+      "areaManager": "Priscilla Moagi",
+      "region": "Gauteng",
+      "entity": "EVLV"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN2010",
+      "email": "field@evlv.co.za",
+      "fullName": "Field",
+      "areaManager": "Namitha Ruthenjeeth",
+      "region": "KZN",
+      "entity": "EVLV"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN2006",
+      "email": "galleriamall@evlv.co.za",
+      "fullName": "Galleria Mall",
+      "areaManager": "Jenny Maharaj",
+      "region": "KZN",
+      "entity": "EVLV"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN2012",
+      "email": "pmbcbd@evlv.co.za",
+      "fullName": "PMB CBD",
+      "areaManager": "Jenny Maharaj",
+      "region": "KZN",
+      "entity": "EVLV"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN2007",
+      "email": "promenademall@evlv.co.za",
+      "fullName": "Promenade Mall",
+      "areaManager": "Ismail Khumalo",
+      "region": "Mpumalanga",
+      "entity": "EVLV"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN2011",
+      "email": "sammymarks@evlv.co.za",
+      "fullName": "Sammy Marks",
+      "areaManager": "Priscilla Moagi",
+      "region": "Gauteng",
+      "entity": "EVLV"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN2008",
+      "email": "soshanguwe@evlv.co.za",
+      "fullName": "Soshanguve",
+      "areaManager": "Priscilla Moagi",
+      "region": "Gauteng",
+      "entity": "EVLV"
+    },
+    {
+      "role": "STORE_MANAGER",
+      "storeCode": "FFN2002",
+      "email": "workshop@evlv.co.za",
+      "fullName": "Workshop",
+      "areaManager": "Namitha Ruthenjeeth",
+      "region": "KZN",
+      "entity": "EVLV"
+    }
+  ],
+  "ams": [
+    {
+      "role": "AREA_MANAGER",
+      "email": "imtiyaz.hatia@ffgsa.co.za",
+      "fullName": "Imtiyaz Hatia",
+      "assignedTech": "Salmaan Jhetham",
+      "notes": ""
+    },
+    {
+      "role": "AREA_MANAGER",
+      "email": "ismail.khumalo@ffgsa.co.za",
+      "fullName": "Ismail Khumalo",
+      "assignedTech": "Salmaan Jhetham",
+      "notes": ""
+    },
+    {
+      "role": "AREA_MANAGER",
+      "email": "jenny.maharaj@ffgsa.co.za",
+      "fullName": "Jenny Maharaj",
+      "assignedTech": "Azriel Naidoo",
+      "notes": ""
+    },
+    {
+      "role": "AREA_MANAGER",
+      "email": "jhalil.ally@ffgsa.co.za",
+      "fullName": "Jhalil Ally",
+      "assignedTech": "Londiwe Basi",
+      "notes": ""
+    },
+    {
+      "role": "AREA_MANAGER",
+      "email": "muhammed.khan@ffgsa.co.za",
+      "fullName": "Muhammed Khan",
+      "assignedTech": "Londiwe Basi",
+      "notes": ""
+    },
+    {
+      "role": "AREA_MANAGER",
+      "email": "namitha.ruthenjeeth@ffgsa.co.za",
+      "fullName": "Namitha Ruthenjeeth",
+      "assignedTech": "Azriel Naidoo",
+      "notes": ""
+    },
+    {
+      "role": "AREA_MANAGER",
+      "email": "priscilla.moagi@ffgsa.co.za",
+      "fullName": "Priscilla Moagi",
+      "assignedTech": "Salmaan Jhetham",
+      "notes": ""
+    },
+    {
+      "role": "AREA_MANAGER",
+      "email": "sudhir.nandkumar@ffgsa.co.za",
+      "fullName": "Sudhir Nandkumar",
+      "assignedTech": "Azriel Naidoo",
+      "notes": ""
+    }
+  ]
+}
