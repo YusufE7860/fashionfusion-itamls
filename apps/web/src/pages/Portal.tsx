@@ -25,8 +25,9 @@ import { api } from '../api/client';
 import { useAuth } from '../store/auth';
 import { useTheme } from '../store/theme';
 import { SkeletonList, SkeletonCard, IconBadge } from '../components/portal/Skeleton';
-import { GetStarted, shouldAutoShow, markSeen } from '../components/portal/GetStarted';
 import { ForceChangePasswordModal } from '../components/ForceChangePasswordModal';
+import { Tour } from '../components/portal/Tour';
+import { useTour } from '../store/tour';
 
 // =========================================================================
 // Routes + Layout
@@ -55,7 +56,7 @@ function PortalLayout() {
   const navigate = useNavigate();
   const logout = useAuth((s) => s.logout);
   const theme = useTheme();
-  const [showGetStarted, setShowGetStarted] = useState(false);
+  const tour = useTour();
 
   // Flip the .dark class on <html> so Tailwind's dark: variants kick in.
   // Also persist it (theme store already does), so refresh keeps the choice.
@@ -66,11 +67,15 @@ function PortalLayout() {
     return () => { /* don't strip on unmount - other pages share <html> */ };
   }, [theme.mode]);
 
-  // Auto-open Get Started once per USER (not per device) - only after /me
-  // loads so we know which role variant to show + so a newly-created user on
-  // a shared PC still sees the walkthrough even if someone else ran it before.
+  // Auto-open the interactive tour on every login UNLESS this user has
+  // ticked "Don't show again" during a previous tour. Trigger once when /me
+  // first resolves.
+  const autoOpenedRef = useRef(false);
   useEffect(() => {
-    if (me.data && shouldAutoShow(me.data.userId)) setShowGetStarted(true);
+    if (me.data && !autoOpenedRef.current && tour.shouldAutoOpen(me.data.userId)) {
+      autoOpenedRef.current = true;
+      tour.start();
+    }
   }, [me.data]);
 
   return (
@@ -119,10 +124,10 @@ function PortalLayout() {
               </div>
             )}
             <button
-              onClick={() => setShowGetStarted(true)}
+              onClick={() => tour.start()}
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800
                          dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white"
-              title="Get started / show the walkthrough again"
+              title="Restart the tutorial"
             >
               <HelpCircle size={13}/>
             </button>
@@ -151,11 +156,10 @@ function PortalLayout() {
       {/* Blocking modal if admin set mustChangePassword on the user. Same component
           the admin app uses - works out of the box inside the portal too. */}
       <ForceChangePasswordModal />
-      {showGetStarted && me.data && (
-        <GetStarted
-          role={(me.data.role?.toUpperCase() === 'AREA_MANAGER' ? 'AREA_MANAGER' : 'STORE_MANAGER') as any}
-          onClose={() => { markSeen(me.data!.userId); setShowGetStarted(false); }}
-        />
+      {/* Interactive page-by-page tour. Only runs once /me has resolved so
+          we have a userId to key "don't show again" against. */}
+      {tour.active && me.data && (
+        <Tour userId={me.data.userId} onFinish={() => { /* tour handles its own stop */ }} />
       )}
     </div>
   );
@@ -178,7 +182,7 @@ function PortalHome() {
   return (
     <div className="space-y-4">
       {/* ---- Welcome card: soft brand tint, light & airy ---- */}
-      <div className="relative overflow-hidden rounded-2xl border border-slate-200/70 bg-gradient-to-br from-brand-50 via-white to-amber-50 p-6 shadow-sm
+      <div data-tour-id="home-welcome" className="relative overflow-hidden rounded-2xl border border-slate-200/70 bg-gradient-to-br from-brand-50 via-white to-amber-50 p-6 shadow-sm
                       dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800">
         {/* Decorative blob */}
         <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-brand-200/40 blur-3xl dark:bg-brand-900/20" />
@@ -199,7 +203,7 @@ function PortalHome() {
             </p>
           </div>
           <div className="flex gap-2">
-            <Link to="/portal/calls/new"
+            <Link to="/portal/calls/new" data-tour-id="home-log-call"
               className="group inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-slate-900/20 transition hover:-translate-y-0.5 hover:shadow-xl
                          dark:bg-brand-500 dark:shadow-brand-500/30 dark:hover:bg-brand-400">
               <Plus size={15} className="transition group-hover:rotate-90"/>Log a Call
@@ -209,7 +213,7 @@ function PortalHome() {
       </div>
 
       {/* ---- KPI tiles ---- */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div data-tour-id="home-kpis" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Open Calls"      value={openCalls.data?.length ?? '-'} icon={<MessageSquare size={18}/>} tone="sky" />
         <Kpi label="In Progress"     value={inProg.data?.length ?? '-'}    icon={<Clock size={18}/>}        tone="amber" />
         <Kpi label="Repairs Open"    value={openReps.data?.length ?? '-'}  icon={<Wrench size={18}/>}       tone="rose" />
@@ -226,7 +230,7 @@ function PortalHome() {
               : <EmptyMessage emoji="✨" title="All quiet — nothing broken today." hint="If something goes wrong, tap Log a Call. We'll be in touch quickly."/>}
         </section>
 
-        <aside className="space-y-3">
+        <aside className="space-y-3" data-tour-id="home-contact">
           <WidgetHeader title="Your IT Contact" />
           <ITContact me={me.data} ticket={recentCalls[0]} />
           <WidgetHeader title="Shortcuts" />
@@ -512,7 +516,7 @@ function CallsList() {
           <Plus size={12} className="mr-1 inline" />Log a Call
         </Link>
       } />
-      <div className="flex gap-1 rounded-lg bg-slate-200/50 p-1 text-xs">
+      <div data-tour-id="calls-filters" className="flex gap-1 rounded-lg bg-slate-200/50 p-1 text-xs">
         {(['open','in_progress','closed','all'] as const).map(s => (
           <button key={s} onClick={() => setStatus(s)}
             className={`flex-1 rounded-md px-3 py-1.5 ${status===s ? 'bg-white shadow-sm font-semibold text-slate-900' : 'text-slate-500'}`}>
@@ -520,7 +524,7 @@ function CallsList() {
           </button>
         ))}
       </div>
-      <div className="space-y-2">
+      <div data-tour-id="calls-list" className="space-y-2">
         {q.isLoading ? <SkeletonList count={3}/> :
           q.data?.length ? q.data.map((t: any) => <CallCard key={t.id} t={t}/>) :
           <EmptyMessage emoji="📭" title="No calls in this view." hint={status === 'closed' ? "Resolved calls will appear here once IT marks them closed." : "Looking quiet. Enjoy it."}/>}
@@ -599,7 +603,7 @@ function CallNew() {
         )}
 
         {/* ---- 1. Pick an issue ---- */}
-        <div className="rounded-xl bg-white p-4 shadow-sm">
+        <div data-tour-id="callnew-picker" className="rounded-xl bg-white p-4 shadow-sm">
           <h3 className="text-sm font-semibold text-slate-900">1. What's the issue?</h3>
           <p className="mt-0.5 text-xs text-slate-400">Pick the one that fits best - it decides who gets this call and how urgent we treat it.</p>
 
@@ -656,7 +660,7 @@ function CallNew() {
 
         {/* ---- 2. Details ---- */}
         {selected && (
-          <div className="rounded-xl bg-white p-4 shadow-sm dark:bg-slate-900">
+          <div data-tour-id="callnew-description" className="rounded-xl bg-white p-4 shadow-sm dark:bg-slate-900">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-slate-900 dark:text-white">2. Fill in the details</h3>
               <span className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${priorityPillColor(selected.defaultPriority)}`}>
@@ -1068,7 +1072,7 @@ function RepairsList() {
   return (
     <div className="space-y-3">
       <PortalBreadcrumb back="/portal" title="Repairs in Progress" />
-      <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800">
+      <div data-tour-id="repairs-banner" className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800">
         <b>Note:</b> you no longer log repairs here. Log a <Link to="/portal/calls/new" className="underline font-semibold">call</Link> instead
         - if the item needs to be sent for repair, your technician will arrange it and you'll see progress on this page.
       </div>
@@ -1177,7 +1181,7 @@ function AssetsList() {
   return (
     <div className="space-y-3">
       <PortalBreadcrumb back="/portal" title="My Asset Register" />
-      <input className="input w-full" placeholder="Search by asset number, serial, model…"
+      <input data-tour-id="assets-search" className="input w-full" placeholder="Search by asset number, serial, model…"
         value={search} onChange={e => setSearch(e.target.value)}/>
       {q.isLoading && <SkeletonList count={4}/>}
       {!q.isLoading && !q.data?.length && <EmptyMessage emoji="📦" title="No equipment on file." hint="If you think there should be, ask IT to double-check your asset register."/>}
