@@ -211,9 +211,9 @@ export function Tour({ userId, onFinish }: TourProps) {
 
   // Decide tooltip position: either anchored to the spotlight rect or centered.
   const centered = !rect || step.placement === 'center';
-  const tooltipStyle = centered
+  const tooltipStyle: React.CSSProperties = centered
     ? { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }
-    : computeTooltipPosition(rect!, step.placement ?? 'bottom');
+    : computeTooltipPosition(rect!, (step.placement === 'center' ? 'bottom' : step.placement) ?? 'bottom');
 
   // Build spotlight cutout path.
   const spotlight = rect
