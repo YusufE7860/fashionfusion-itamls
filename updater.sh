@@ -10,7 +10,25 @@
 set -euo pipefail
 
 REPO_DIR="${REPO_DIR:-/repo}"
-COMPOSE="docker compose --env-file .env.prod -f docker-compose.prod.yml"
+
+# Figure out which env file this install uses. Different servers were
+# provisioned with different naming - some .env.prod, some .env, some
+# neither (docker compose auto-reads .env in the compose-file dir). Rather
+# than hard-code one name, probe for the first file that exists; fall back
+# to no --env-file and let compose's default .env lookup handle it.
+pick_env_file() {
+  for f in .env.prod .env.production .env; do
+    if [ -f "$REPO_DIR/$f" ]; then
+      echo "$f"; return
+    fi
+  done
+}
+ENV_FILE="$(pick_env_file)"
+if [ -n "$ENV_FILE" ]; then
+  COMPOSE="docker compose --env-file $ENV_FILE -f docker-compose.prod.yml"
+else
+  COMPOSE="docker compose -f docker-compose.prod.yml"
+fi
 LOG="/repo/.update.log"
 
 log() {
@@ -38,6 +56,7 @@ git config --global --add safe.directory "$REPO_DIR" 2>/dev/null || true
 
 log "Starting update"
 log "Current commit: $(git rev-parse --short HEAD)"
+log "Env file: ${ENV_FILE:-<none - using docker compose default>}"
 
 # ---------- pull latest ----------
 git fetch --all --prune
