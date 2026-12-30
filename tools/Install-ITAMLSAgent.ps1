@@ -248,13 +248,34 @@ function Install-ITAMLSAgent {
         LogS "   iex (irm $Api/tools/install-rmm-native.ps1)" 'WARN'
     }
 
-    # --- 5. First inventory push ---
-    Step 5 5 "Running first inventory push"
+    # --- 5. First inventory + backup push ---
+    # Run BOTH scripts live so the tech sees hardware + software + PIN pads +
+    # backup status populated in the portal before they walk away from the
+    # PC. Scheduled tasks are already set up (step 4) - these will keep
+    # running overnight; this just primes the data now so admins don't have
+    # to wait until 3 AM for the first push.
+    Step 5 5 "Running first inventory + backup push (so data shows up immediately)"
+
+    # Belt-and-braces: ensure the downloaded scripts are unblocked. Step 3
+    # already does this for brand-new installs, but on a re-run against an
+    # existing install where Unblock-File wasn't called, this catches it.
+    Unblock-DownloadedScript "$installDir\Invoke-ITAMLSInventory.ps1"
+    Unblock-DownloadedScript "$installDir\Invoke-ITAMLSBackup.ps1"
+
     try {
+        LogS 'Pushing first inventory (hardware + software + PIN pads)'
         & "$installDir\Invoke-ITAMLSInventory.ps1" -ConfigPath $cfgPath
         LogS 'First inventory push complete' 'OK'
     } catch {
-        LogS "First inventory push failed (task will retry tomorrow): $($_.Exception.Message)" 'WARN'
+        LogS "First inventory push failed (scheduled task will retry tomorrow): $($_.Exception.Message)" 'WARN'
+    }
+
+    try {
+        LogS 'Pushing first backup snapshot'
+        & "$installDir\Invoke-ITAMLSBackup.ps1" -ConfigPath $cfgPath
+        LogS 'First backup push complete' 'OK'
+    } catch {
+        LogS "First backup push failed (scheduled task will retry tomorrow): $($_.Exception.Message)" 'WARN'
     }
 
     Write-Host ''
