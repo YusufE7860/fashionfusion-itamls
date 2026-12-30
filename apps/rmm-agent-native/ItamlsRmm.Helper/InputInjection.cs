@@ -24,9 +24,29 @@ namespace ItamlsRmm.Helper;
 /// </summary>
 public static class InputInjection
 {
+    // Diagnostic log (same file as HelperLoop writes to) so we can see which
+    // input events arrive and whether SendInput accepted them. Rate-limited
+    // to one entry per second for mouse_move (otherwise it spams), full
+    // rate for buttons / keys / wheel.
+    private static DateTime _lastMoveLog = DateTime.MinValue;
+    private static void Log(string s)
+    {
+        try {
+            var entry = $"[{DateTime.Now:HH:mm:ss.fff}] input: {s}{Environment.NewLine}";
+            File.AppendAllText(@"C:\ProgramData\ITAMLS\logs\rmm-helper.log", entry);
+        } catch { }
+    }
+
     public static void Dispatch(JsonElement payload)
     {
         var kind = payload.TryGetProperty("kind", out var k) ? k.GetString() : null;
+        // Log everything except mouse_move spam.
+        if (kind != "mouse_move") {
+            Log($"kind={kind} payload={payload}");
+        } else if ((DateTime.UtcNow - _lastMoveLog).TotalSeconds >= 2) {
+            Log($"kind=mouse_move x={payload.GetProperty("x")} y={payload.GetProperty("y")} (rate-limited)");
+            _lastMoveLog = DateTime.UtcNow;
+        }
         switch (kind) {
             case "mouse_move":
                 SendMouse(payload, 0, moveOnly: true);
@@ -121,7 +141,11 @@ public static class InputInjection
             wScan   = (ushort)MapVirtualKey(vk, 0 /* MAPVK_VK_TO_VSC */),
             dwFlags = flags,
         };
-        SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
+        uint sent = SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
+        if (sent != 1) {
+            int err = Marshal.GetLastWin32Error();
+            Log($"SendInput(key vk={vk} down={down}) sent={sent} err={err}");
+        }
     }
 
     // Extended-key set per the Keybd_event docs. Arrow keys, nav keys,

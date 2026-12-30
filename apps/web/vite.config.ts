@@ -44,12 +44,15 @@ export default defineConfig({
           { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
         // Right-click shortcuts on the installed app's taskbar / dock icon.
-        // Chrome / Edge render these as a jumplist menu.
+        // Chrome / Edge render these as a jumplist menu. RMM leads the list
+        // because remote-support is the highest-value shortcut - matches how
+        // VSA / N-able put Live Connect at the top.
         shortcuts: [
-          { name: 'Log a ticket',    short_name: 'Log',     url: '/helpdesk/new',       description: 'Open the New Ticket form' },
-          { name: 'Helpdesk queue',  short_name: 'Queue',   url: '/helpdesk',           description: 'See every open ticket' },
-          { name: 'Signage players', short_name: 'Signage', url: '/signage/devices',    description: 'TV / media player status' },
-          { name: 'Dashboard',       short_name: 'Home',    url: '/',                   description: 'Overview + alerts' },
+          { name: 'RMM (remote control)', short_name: 'RMM',     url: '/rmm',                description: 'Live Connect + inventory for every store PC' },
+          { name: 'Log a ticket',         short_name: 'Log',     url: '/helpdesk/new',       description: 'Open the New Ticket form' },
+          { name: 'Helpdesk queue',       short_name: 'Queue',   url: '/helpdesk',           description: 'See every open ticket' },
+          { name: 'Signage players',      short_name: 'Signage', url: '/signage/devices',    description: 'TV / media player status' },
+          { name: 'Dashboard',            short_name: 'Home',    url: '/',                   description: 'Overview + alerts' },
         ],
         // When present, Chrome's desktop install dialog shows these as a
         // preview carousel so the user knows what they're installing.

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { PageHeader } from '@/components/PageHeader';
+import { useInstall } from '@/hooks/useInstall';
 import { useAuth } from '@/store/auth';
 import {
   Activity, Cpu, HardDrive, Monitor, Power, Terminal, Zap, Search, Plus, Trash2, Edit3,
@@ -81,11 +82,15 @@ export function Rmm() {
   const [nav, setNav]           = useState<NavKey>({ group: 'ALL' });
   const [showScripts, setShowScripts] = useState(false);
   const [showContextMenu, setShowContextMenu] = useState<{ x: number; y: number; pcId: string } | null>(null);
+  // PWA install state for the header CTA.
+  const install = useInstall();
+
   // Open Live Connect in a dedicated pop-out browser window (like VSA's
   // remote control). Each PC gets a named window so clicking Live Connect
   // on the SAME PC a second time focuses the existing window instead of
   // opening a duplicate. Users can drag it to another monitor + keep the
-  // RMM list open simultaneously.
+  // RMM list open simultaneously. When the app is installed as a PWA, the
+  // pop-out opens in its own standalone window frame (no browser tabs).
   const openLiveConnect = (pcId: string) => {
     const w = 1400, h = 900;
     const left = Math.max(0, (window.screen.availWidth  - w) / 2);
@@ -142,6 +147,25 @@ export function Rmm() {
         subtitle={`${online} online · ${offline} offline`}
         actions={
           <>
+            {install.canInstall && (
+              <button
+                className="btn-primary"
+                title="Install ITAMLS RMM as a desktop app - launches from Start menu, dedicated window, no browser chrome"
+                onClick={async () => {
+                  const r = await install.promptInstall();
+                  if (r === 'accepted') {
+                    // Chrome shows its own success toast; nothing more to do.
+                  }
+                }}
+              >
+                <Download size={13}/>Install RMM app
+              </button>
+            )}
+            {install.isStandalone && (
+              <span className="rounded bg-emerald-50 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-700" title="Running as an installed desktop app">
+                App mode
+              </span>
+            )}
             <button className="btn-ghost" onClick={() => conns.refetch()}>
               <RefreshCcw size={13}/>Refresh
             </button>
@@ -881,6 +905,35 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
     return () => { try { ws.close(); } catch { /* ignore */ } };
   }, [agentPcId, token]);
 
+  // Window-level keyboard forwarder. Attaches to window so key events are
+  // captured regardless of which element inside the Live Connect window
+  // has focus - techs can click the canvas, OR a header button, OR nothing
+  // at all, and typing still hits the remote PC. This mirrors how TeamViewer
+  // / AnyDesk / VSA Live Connect work: the whole remote-control window
+  // consumes keystrokes while focused.
+  useEffect(() => {
+    const send = (kind: 'key_down' | 'key_up', e: KeyboardEvent) => {
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      // Don't swallow browser shortcuts that are escape-hatches for the tech
+      // (F5 to refresh this window, F12 for devtools, Ctrl+W to close).
+      if (e.key === 'F5' || e.key === 'F12' ||
+          ((e.ctrlKey || e.metaKey) && (e.key === 'w' || e.key === 'W'))) return;
+      e.preventDefault();
+      ws.send(JSON.stringify({ type: 'remote_input', payload: { kind, vk: e.keyCode } }));
+    };
+    const kd = (e: KeyboardEvent) => send('key_down', e);
+    const ku = (e: KeyboardEvent) => send('key_up',   e);
+    window.addEventListener('keydown', kd);
+    window.addEventListener('keyup',   ku);
+    // Auto-focus the canvas on mount so the user doesn't have to click first.
+    setTimeout(() => canvasRef.current?.focus(), 100);
+    return () => {
+      window.removeEventListener('keydown', kd);
+      window.removeEventListener('keyup',   ku);
+    };
+  }, []);
+
   function sendInput(msg: any) {
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
@@ -911,23 +964,20 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
           <X size={13}/>Close session
         </button>
       </header>
-      <div className="flex flex-1 items-center justify-center overflow-auto bg-black p-2"
-        tabIndex={0}
-        onKeyDown={(e) => { e.preventDefault(); sendInput({ kind: 'key_down', vk: e.keyCode }); }}
-        onKeyUp={(e)   => { e.preventDefault(); sendInput({ kind: 'key_up',   vk: e.keyCode }); }}
-      >
+      <div className="flex flex-1 items-center justify-center overflow-auto bg-black p-2">
         <canvas
           ref={canvasRef}
-          className="max-h-full max-w-full cursor-crosshair"
+          tabIndex={0}
+          className="max-h-full max-w-full cursor-crosshair outline-none"
           onMouseMove={(e) => { const p = canvasToScreen(e); sendInput({ kind: 'mouse_move', ...p }); }}
-          onMouseDown={(e) => { e.preventDefault(); const p = canvasToScreen(e); sendInput({ kind: 'mouse_down', button: buttonName(e.button), ...p }); }}
+          onMouseDown={(e) => { e.preventDefault(); canvasRef.current?.focus(); const p = canvasToScreen(e); sendInput({ kind: 'mouse_down', button: buttonName(e.button), ...p }); }}
           onMouseUp={(e)   => { e.preventDefault(); const p = canvasToScreen(e); sendInput({ kind: 'mouse_up',   button: buttonName(e.button), ...p }); }}
           onContextMenu={(e) => e.preventDefault()}
           onWheel={(e) => { e.preventDefault(); sendInput({ kind: 'wheel', delta: -Math.sign(e.deltaY) * 120 }); }}
         />
       </div>
       <footer className="border-t border-slate-700 bg-slate-800 px-4 py-2 text-[11px] text-slate-400">
-        Click inside the screen first so the keyboard focuses this window — shortcuts hit the remote PC, not your browser.
+        Keyboard input is sent to the remote PC while this window is focused. Click the canvas to start.
       </footer>
     </div>
   );
