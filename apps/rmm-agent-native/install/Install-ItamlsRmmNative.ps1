@@ -35,6 +35,20 @@ function Install-ItamlsRmmNative {
     $installDir = 'C:\Program Files\ITAMLS-RMM'
     New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 
+    # Defender exclusions - without these, Defender silently kills the
+    # service-spawned helper exe before any of its code runs. The exe is an
+    # unsigned self-contained .NET app launched by a SYSTEM service, which
+    # cloud-protection flags as suspicious. Exclude the folder AND the
+    # process name so new builds don't need re-exclusion.
+    try {
+        Add-MpPreference -ExclusionPath    $installDir -ErrorAction SilentlyContinue
+        Add-MpPreference -ExclusionProcess 'itamls-rmm-service.exe' -ErrorAction SilentlyContinue
+        Add-MpPreference -ExclusionProcess 'itamls-rmm-helper.exe'  -ErrorAction SilentlyContinue
+        Write-Host 'Defender exclusions added for ITAMLS-RMM.' -ForegroundColor Green
+    } catch {
+        Write-Host "Could not add Defender exclusions: $($_.Exception.Message)" -ForegroundColor Yellow
+    }
+
     # Pre-create logs dir with Authenticated Users write access so the
     # user-session helper (unelevated, medium integrity) can drop crash logs
     # without being blocked by the default ProgramData ACL.

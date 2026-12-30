@@ -101,12 +101,27 @@ internal sealed class PipeServer : IDisposable
     {
         try {
             _cts = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            // The pipe itself is created on every iteration of ServeAsync so
+            // that a crashing helper never leaves the pipe in a half-open
+            // state that blocks the next helper from connecting. Just launch
+            // the serve loop here.
+            _ = Task.Run(() => ServeAsync(_cts.Token));
+            return true;
+        } catch (Exception e) {
+            _log.LogWarning(e, "PipeServer start failed {name}", _pipeName);
+            return false;
+        }
+    }
 
+    /** Creates a fresh server-side pipe with the right DACL. Called every
+     *  time we need to accept a new client. Returns null if creation fails. */
+    private NamedPipeServerStream? CreatePipe()
+    {
+        try {
             // When a SYSTEM-owned service creates a named pipe with the default
             // DACL, user-session processes (even admins) can't CONNECT to it.
             // Explicitly grant Authenticated Users RW so the helper running
-            // under the interactive user's token can open the pipe. Local
-            // machine only - no network access to this pipe.
+            // under the interactive user's token can open the pipe.
             var security = new PipeSecurity();
             var authUsers = new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null);
             security.AddAccessRule(new PipeAccessRule(
@@ -117,7 +132,7 @@ internal sealed class PipeServer : IDisposable
             security.AddAccessRule(new PipeAccessRule(
                 systemSid, PipeAccessRights.FullControl, AccessControlType.Allow));
 
-            _pipe = NamedPipeServerStreamAcl.Create(
+            return NamedPipeServerStreamAcl.Create(
                 _pipeName,
                 PipeDirection.InOut,
                 maxNumberOfServerInstances: 1,
@@ -126,22 +141,31 @@ internal sealed class PipeServer : IDisposable
                 inBufferSize: 64 * 1024,
                 outBufferSize: 64 * 1024,
                 pipeSecurity: security);
-
-            _ = Task.Run(() => ServeAsync(_cts.Token));
-            return true;
         } catch (Exception e) {
-            _log.LogWarning(e, "PipeServer start failed {name}", _pipeName);
-            return false;
+            _log.LogWarning(e, "CreatePipe failed for {name}", _pipeName);
+            return null;
         }
     }
 
     private async Task ServeAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested) {
+            // Fresh pipe for every connection. This avoids the stuck-state
+            // problem where a client that connects and immediately crashes
+            // leaves the server's pipe handle in a half-open condition that
+            // prevents the NEXT client from connecting - we were seeing
+            // helpers time out on ConnectAsync for exactly this reason.
+            NamedPipeServerStream? pipe = null;
             try {
-                await _pipe!.WaitForConnectionAsync(ct);
-                _writer = new StreamWriter(_pipe, Encoding.UTF8) { AutoFlush = true, NewLine = "\n" };
-                using var reader = new StreamReader(_pipe, Encoding.UTF8);
+                pipe = CreatePipe();
+                if (pipe is null) {
+                    try { await Task.Delay(1000, ct); } catch { }
+                    continue;
+                }
+                _pipe = pipe;
+                await pipe.WaitForConnectionAsync(ct);
+                _writer = new StreamWriter(pipe, Encoding.UTF8) { AutoFlush = true, NewLine = "\n" };
+                using var reader = new StreamReader(pipe, Encoding.UTF8);
                 while (!ct.IsCancellationRequested) {
                     var line = await reader.ReadLineAsync(ct);
                     if (line is null) break;
@@ -151,8 +175,11 @@ internal sealed class PipeServer : IDisposable
             catch (Exception e) {
                 _log.LogDebug(e, "pipe {sid} disconnected", _sid);
             } finally {
-                try { _pipe!.Disconnect(); } catch { }
                 _writer = null;
+                if (pipe is not null) {
+                    try { pipe.Dispose(); } catch { }
+                    if (_pipe == pipe) _pipe = null;
+                }
             }
         }
     }

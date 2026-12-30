@@ -22,16 +22,33 @@ namespace ItamlsRmm.Service.Wts;
 public sealed class SessionManager
 {
     private readonly ILogger _log;
+    // Helpers that we've TRIGGERED via task scheduler. We find out they're
+    // alive by observing the actual process (ProcessName=itamls-rmm-helper).
     private readonly ConcurrentDictionary<uint, Process> _helpers = new();
     private readonly ConcurrentDictionary<uint, SecureDesktopHelper> _secure = new();
     private CancellationTokenSource? _cts;
+    private TaskSchedulerSpawner? _spawner;
+    private DateTime _lastTaskRegister = DateTime.MinValue;
 
     public SessionManager(ILogger log) { _log = log; }
 
     public void Start(CancellationToken stop)
     {
-        _log.LogInformation("SessionManager starting");
+        _log.LogInformation("SessionManager starting (task-scheduler broker mode)");
         _cts = CancellationTokenSource.CreateLinkedTokenSource(stop);
+
+        // Register the helper task at startup. Re-register periodically
+        // in case the exe path moves (upgrade scenarios).
+        _spawner = new TaskSchedulerSpawner(_log);
+        var serviceDir = Path.GetDirectoryName(Process.GetCurrentProcess().MainModule!.FileName)!;
+        var helperExe  = Path.Combine(serviceDir, "helper", "itamls-rmm-helper.exe");
+        if (File.Exists(helperExe)) {
+            _spawner.EnsureTaskRegistered(helperExe);
+            _lastTaskRegister = DateTime.UtcNow;
+        } else {
+            _log.LogError("Helper exe missing at {path} - task NOT registered", helperExe);
+        }
+
         _ = Task.Run(() => LoopAsync(_cts.Token));
     }
 
@@ -78,41 +95,75 @@ public sealed class SessionManager
         // via Winlogon close + pipe EOF), so HasExited is the right signal.
         foreach (var kv in _helpers.ToArray()) {
             if (!kv.Value.HasExited) continue;
-            int exitCode = 0; string exitReason;
-            try {
-                exitCode = kv.Value.ExitCode;
-                exitReason = exitCode switch {
-                    0          => "clean exit",
-                    2          => "missing --pipe arg",
-                    3          => "unhandled exception (see helper log)",
-                    -532462766 => "unhandled managed exception (0xE0434352)",
-                    -1073741819 => "access violation (0xC0000005)",
-                    -1073741511 => "entry point not found (0xC0000139)",
-                    -1073741502 => "DLL init failed (0xC0000142)",
-                    -1073740771 => "fatal single-file extract error (0xC0000409)",
-                    _          => $"exit code 0x{exitCode:X8} ({exitCode})",
-                };
-            } catch { exitReason = "exited (could not read code)"; }
+
+            // Resolve the real exit code via P/Invoke on the pid - the .NET
+            // Process object we have was opened with Process.GetProcessById
+            // which returns a handle that may lack PROCESS_QUERY_INFORMATION
+            // when SYSTEM queries a user-session process, making .ExitCode
+            // throw. OpenProcess with PROCESS_QUERY_LIMITED_INFORMATION +
+            // GetExitCodeProcess ALWAYS works for a terminated process.
+            int exitCode = ReadExitCodeViaPInvoke(kv.Value.Id);
+            string exitReason = exitCode switch {
+                0            => "clean exit",
+                2            => "missing --pipe arg",
+                3            => "unhandled exception (see helper log)",
+                -1           => "could not open process to read code",
+                -2           => "GetExitCodeProcess failed",
+                -532462766   => "unhandled managed exception (0xE0434352)",
+                -1073741819  => "access violation (0xC0000005)",
+                -1073741511  => "entry point not found (0xC0000139)",
+                -1073741502  => "DLL init failed (0xC0000142)",
+                -1073740771  => "fatal single-file extract error (0xC0000409)",
+                _            => $"exit code 0x{exitCode:X8} ({exitCode})",
+            };
             _helpers.TryRemove(kv.Key, out _);
             if (_secure.TryRemove(kv.Key, out var sd)) { try { sd.Dispose(); } catch { } }
             _log.LogWarning("Helper for session {sid} exited: {reason}", kv.Key, exitReason);
         }
 
-        // Spawn helpers in newly-active sessions.
+        // Re-adopt existing helper processes we don't know about. Can happen
+        // after a service restart - helpers that are still running from
+        // before the restart are discoverable by process name.
+        AdoptExistingHelpers(active);
+
+        // For each active session that doesn't have a helper, ask Task
+        // Scheduler to run one. The task runs as whoever is interactively
+        // logged in, in their own session, with a correctly initialized
+        // window station / desktop / profile - no CreateProcessAsUser or
+        // CreateProcessWithTokenW token dance needed.
         foreach (var sid in active) {
             if (_helpers.ContainsKey(sid)) continue;
-            if (TrySpawn(sid, out var p)) {
-                _helpers[sid] = p!;
-                _log.LogInformation("Default-desktop helper spawned in session {sid} pid={pid}", sid, p!.Id);
-                // Pair it with a Winlogon-desktop helper so UAC prompts
-                // don't blank the viewer. Secure helper spawning requires
-                // SeTcbPrivilege (LocalSystem has it); if the OS refuses
-                // we log and continue — the Default helper still works,
-                // UAC capture just degrades to the "frozen frame" behaviour.
-                var secure = new SecureDesktopHelper(_log);
-                if (secure.Start(sid)) _secure[sid] = secure;
-                else _log.LogWarning("Secure-desktop helper refused for session {sid} — UAC capture disabled", sid);
+            if (_spawner is null) continue;
+            if (_spawner.Trigger()) {
+                // We don't yet have a Process handle - give the helper a few
+                // seconds to actually start, then find it by name+session on
+                // the next reconcile tick (handled by AdoptExistingHelpers).
+                _log.LogInformation("Requested Task Scheduler to launch helper for session {sid}", sid);
             }
+        }
+    }
+
+    /// Find helper processes already running on this box that we don't have
+    /// handles for, and adopt them into _helpers so Reconcile knows a given
+    /// session is covered. This is how we "discover" helpers Task Scheduler
+    /// spun up on our behalf.
+    private void AdoptExistingHelpers(HashSet<uint> activeSessions)
+    {
+        try {
+            var running = Process.GetProcessesByName("itamls-rmm-helper");
+            foreach (var p in running) {
+                try {
+                    if (p.HasExited) { try { p.Dispose(); } catch { } continue; }
+                    uint sid = (uint)p.SessionId;
+                    if (sid == 0) { try { p.Dispose(); } catch { } continue; }  // ignore session 0
+                    if (!activeSessions.Contains(sid)) { try { p.Dispose(); } catch { } continue; }
+                    if (_helpers.ContainsKey(sid)) { try { p.Dispose(); } catch { } continue; }
+                    _helpers[sid] = p;
+                    _log.LogInformation("Adopted existing helper pid={pid} in session {sid}", p.Id, sid);
+                } catch { try { p.Dispose(); } catch { } }
+            }
+        } catch (Exception e) {
+            _log.LogDebug(e, "AdoptExistingHelpers failed");
         }
     }
 
@@ -135,49 +186,24 @@ public sealed class SessionManager
         } finally { WTSFreeMemory(info); }
     }
 
-    private bool TrySpawn(uint sessionId, out Process? proc)
+    // --- Exit-code reading via raw P/Invoke -------------------------------
+
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint desiredAccess, bool inheritHandle, int processId);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetExitCodeProcess(IntPtr hProcess, out uint exitCode);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool ProcessIdToSessionId(uint dwProcessId, out uint pSessionId);
+
+    private static int ReadExitCodeViaPInvoke(int pid)
     {
-        proc = null;
-        if (!WTSQueryUserToken(sessionId, out var userToken)) return false;
-
-        IntPtr primary = IntPtr.Zero;
-        IntPtr envBlock = IntPtr.Zero;
+        var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (h == IntPtr.Zero) return -1;
         try {
-            if (!DuplicateTokenEx(userToken,
-                    (uint)TokenAccess.TOKEN_ALL_ACCESS, IntPtr.Zero,
-                    SECURITY_IMPERSONATION_LEVEL.SecurityImpersonation,
-                    TOKEN_TYPE.TokenPrimary, out primary)) return false;
-
-            if (!CreateEnvironmentBlock(out envBlock, primary, false)) envBlock = IntPtr.Zero;
-
-            var si = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>(), lpDesktop = @"winsta0\default" };
-            var pi = default(PROCESS_INFORMATION);
-
-            // Helper lives in a sibling 'helper' folder (folder of DLLs, not
-            // single-file) alongside the service exe - see installer.
-            var serviceDir = Path.GetDirectoryName(Process.GetCurrentProcess().MainModule!.FileName)!;
-            var helperExe  = Path.Combine(serviceDir, "helper", "itamls-rmm-helper.exe");
-            if (!File.Exists(helperExe)) {
-                _log.LogError("Helper exe missing at {path}", helperExe);
-                return false;
-            }
-            var cmdLine = $"\"{helperExe}\" --pipe \\\\.\\pipe\\itamls-rmm-{sessionId}";
-
-            if (!CreateProcessAsUser(
-                    primary, null, cmdLine,
-                    IntPtr.Zero, IntPtr.Zero, false,
-                    CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
-                    envBlock, null, ref si, out pi)) {
-                _log.LogWarning("CreateProcessAsUser failed: {err}", Marshal.GetLastWin32Error());
-                return false;
-            }
-            CloseHandle(pi.hThread);
-            proc = Process.GetProcessById((int)pi.dwProcessId);
-            return true;
-        } finally {
-            if (envBlock  != IntPtr.Zero) DestroyEnvironmentBlock(envBlock);
-            if (primary   != IntPtr.Zero) CloseHandle(primary);
-            if (userToken != IntPtr.Zero) CloseHandle(userToken);
-        }
+            if (!GetExitCodeProcess(h, out uint code)) return -2;
+            return unchecked((int)code);
+        } finally { CloseHandle(h); }
     }
 }

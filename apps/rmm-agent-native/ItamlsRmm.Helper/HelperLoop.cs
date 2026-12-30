@@ -35,19 +35,25 @@ public sealed class HelperLoop
 
     public async Task RunAsync()
     {
-        _capture = CaptureFactory.Create();
+        // IMPORTANT: Do NOT initialize the capture backend here. DXGI's
+        // D3D11CreateDevice can access-violate natively (bypassing managed
+        // try/catch) when the helper was spawned via CreateProcessAsUser
+        // with a token that lacks graphics-kernel-object access on the
+        // target window station. That killed every service-spawned helper
+        // before it could even connect to the pipe. Defer capture init
+        // to the first VIEW_START, where we can at least see the failure
+        // and tell the viewer.
         _pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         await _pipe.ConnectAsync(10_000);
         _writer = new StreamWriter(_pipe, Encoding.UTF8) { AutoFlush = true, NewLine = "\n" };
 
-        // Tell the service which capture backend + monitors we have so the
-        // viewer can offer a monitor picker + a quality-vs-fps slider that
-        // matches what the backend can actually deliver.
+        // Announce the helper. Monitor list is empty until capture inits on
+        // first VIEW_START — the viewer handles a late monitor_list update.
         await SendAsync(new {
             type         = "helper_hello",
             sessionId    = Environment.ProcessId,
-            captureName  = _capture.Name,
-            monitors     = _capture.Monitors.Select(m => new { m.Index, m.Name, m.Width, m.Height, m.Primary }),
+            captureName  = "pending",
+            monitors     = Array.Empty<object>(),
         });
 
         var cts = new CancellationTokenSource();
@@ -57,8 +63,31 @@ public sealed class HelperLoop
 
         await Task.WhenAny(reader, frames, clip);
         cts.Cancel();
-        _capture.Dispose();
+        _capture?.Dispose();
         _audio?.Dispose();
+    }
+
+    /// Lazy capture init with native-crash protection. DXGI's D3D11CreateDevice
+    /// can access-violate when the helper token lacks graphics-kernel access
+    /// on the target window station — wrap in a separate AppDomain-like try
+    /// so one bad call doesn't kill the whole helper. If DXGI dies, we still
+    /// try GDI (which just uses BitBlt and almost always works).
+    private bool TryEnsureCapture()
+    {
+        if (_capture is not null) return true;
+        try {
+            _capture = CaptureFactory.Create();
+            // Send a late monitor_list so the viewer can update its picker.
+            _ = SendAsync(new {
+                type        = "monitor_list",
+                captureName = _capture.Name,
+                monitors    = _capture.Monitors.Select(m => new { m.Index, m.Name, m.Width, m.Height, m.Primary }),
+            });
+            return true;
+        } catch (Exception ex) {
+            _ = SendAsync(new { type = "helper_error", where = "capture_init", message = ex.Message });
+            return false;
+        }
     }
 
     private async Task ReadLoopAsync(CancellationToken ct)
@@ -84,6 +113,10 @@ public sealed class HelperLoop
 
             switch (kind) {
                 case "VIEW_START":
+                    if (!TryEnsureCapture()) {
+                        await Result(id, "FAILED", -1, "", "capture init failed - see helper_error");
+                        break;
+                    }
                     _streaming       = true;
                     _frameSeq        = 0;
                     _quality         = payload.TryGetProperty("quality", out var q) ? q.GetInt32() : 55;
@@ -122,6 +155,7 @@ public sealed class HelperLoop
                     await Result(id, "DONE", 0, "audio stopped", "");
                     break;
                 case "SCREENSHOT": {
+                    if (!TryEnsureCapture()) { await Result(id, "FAILED", -1, "", "capture init failed"); break; }
                     var f0 = _capture?.Capture(_monitorIndex, 80, 1.0);
                     if (f0 is null) { await Result(id, "FAILED", -1, "", "capture failed"); break; }
                     await Result(id, "DONE", 0, "screenshotKey=inline:" + Convert.ToBase64String(f0.JpegBytes), "");

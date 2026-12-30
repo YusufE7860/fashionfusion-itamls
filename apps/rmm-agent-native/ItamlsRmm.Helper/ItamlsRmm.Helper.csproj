@@ -6,8 +6,28 @@
          CREATE_NO_WINDOW in the service spawn still suppresses any console
          window from flashing in production. -->
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
-    <UseWindowsForms>true</UseWindowsForms>
+    <!-- Deliberately plain net8.0, NOT net8.0-windows. The -windows TFM
+         bundles the entire Microsoft.WindowsDesktop.App runtime (WPF +
+         WinForms, incl. wpfgfx_cor3.dll and PresentationNative_cor3.dll)
+         into the self-contained publish whether or not we use it. Those
+         natives init via DllMain on process load and fail (returning FALSE)
+         when the helper is spawned by a service → STATUS_DLL_INIT_FAILED
+         (0xC0000142) before any managed code runs. We only need Win32
+         P/Invoke + managed BCL + Vortice + NAudio, all of which work on
+         plain net8.0. -->
+    <TargetFramework>net8.0</TargetFramework>
+    <!-- We're Windows-only; tell the analyzer so to silence CA1416
+         "this API is only supported on Windows" warnings against every GDI+
+         and clipboard call. Doesn't change runtime behaviour. -->
+    <SupportedOSPlatformVersion>7.0</SupportedOSPlatformVersion>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <!-- UseWindowsForms removed: it transitively pulls the WPF native stack
+         (wpfgfx_cor3.dll, PresentationNative_cor3.dll) whose DllMain tries to
+         bind graphics in session 0 at load time, returning FALSE from DllMain
+         when the helper is spawned by a service → STATUS_DLL_INIT_FAILED
+         (0xC0000142). The helper only needed WinForms.Clipboard and
+         WinForms.Screen - both replaced with direct Win32 P/Invoke calls that
+         don't require window-station attachment at load time. -->
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <!-- NOT single-file. Single-file self-extracting apps fail silently when
@@ -34,5 +54,9 @@
     <PackageReference Include="Vortice.Direct3D11"    Version="3.6.2" />
     <!-- NAudio — WASAPI loopback for "what's playing out of the speakers". -->
     <PackageReference Include="NAudio"                Version="2.2.1" />
+    <!-- System.Drawing.Common - used by GdiCapture for Bitmap / Graphics /
+         JPEG encoding. Previously came in transitively via UseWindowsForms;
+         now that UseWindowsForms is removed we must reference it explicitly. -->
+    <PackageReference Include="System.Drawing.Common" Version="8.0.0" />
   </ItemGroup>
 </Project>

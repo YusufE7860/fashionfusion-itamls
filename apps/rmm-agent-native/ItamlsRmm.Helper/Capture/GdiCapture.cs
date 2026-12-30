@@ -1,6 +1,6 @@
 using System.Drawing;
 using System.Drawing.Imaging;
-using System.Windows.Forms;
+using System.Runtime.InteropServices;
 
 namespace ItamlsRmm.Helper.Capture;
 
@@ -8,6 +8,11 @@ namespace ItamlsRmm.Helper.Capture;
 /// GDI fallback. Slower than DXGI (~10-15 fps on a busy desktop) but works
 /// everywhere — RDP sessions, Hyper-V consoles, virtual displays, the lot.
 /// Used when DXGI construction fails.
+///
+/// Monitor enumeration goes through EnumDisplayMonitors directly instead of
+/// System.Windows.Forms.Screen so we don't need the WinForms assemblies in
+/// the publish (they drag in the WPF native stack whose DllMain breaks
+/// helper startup when spawned by a service - see csproj comment).
 /// </summary>
 public sealed class GdiCapture : IScreenCapture
 {
@@ -17,12 +22,18 @@ public sealed class GdiCapture : IScreenCapture
     public GdiCapture()
     {
         var mons = new List<MonitorInfo>();
-        for (int i = 0; i < Screen.AllScreens.Length; i++) {
-            var s = Screen.AllScreens[i];
-            mons.Add(new MonitorInfo(
-                i, s.DeviceName, s.Bounds.Width, s.Bounds.Height,
-                s.Bounds.X, s.Bounds.Y, s.Primary));
-        }
+        int idx = 0;
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr hMonitor, IntPtr hdc, ref RECT _, IntPtr _) => {
+            var mi = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
+            if (GetMonitorInfo(hMonitor, ref mi)) {
+                int w = mi.rcMonitor.right  - mi.rcMonitor.left;
+                int h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+                bool primary = (mi.dwFlags & 1u) != 0;  // MONITORINFOF_PRIMARY
+                mons.Add(new MonitorInfo(idx, mi.szDevice, w, h, mi.rcMonitor.left, mi.rcMonitor.top, primary));
+                idx++;
+            }
+            return true;
+        }, IntPtr.Zero);
         Monitors = mons;
     }
 
@@ -54,4 +65,26 @@ public sealed class GdiCapture : IScreenCapture
     }
 
     public void Dispose() { }
+
+    // --- Win32 monitor enumeration ----------------------------------------
+
+    private delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdc, ref RECT lprcMonitor, IntPtr data);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int left, top, right, bottom; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MONITORINFOEX {
+        public int  cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string szDevice;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr lprcClip, MonitorEnumProc proc, IntPtr data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFOEX lpmi);
 }
