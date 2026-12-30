@@ -21,7 +21,11 @@ export class BackupsAgentController {
 
   private async requireKey(key: string) {
     const k = await this.apiKeys.validate(key);
-    if (!k || (k.scope !== 'BACKUP' && k.scope !== 'DISCOVERY' && k.scope !== 'FULL')) {
+    // AGENT keys are per-PC keys issued during enrollment; the PC agent uses
+    // the same key for inventory + backup + RMM check-ins. BACKUP keys are
+    // store-scope keys used by earlier agents. DISCOVERY / FULL cover
+    // admin + legacy discovery flows.
+    if (!k || !['AGENT', 'BACKUP', 'DISCOVERY', 'FULL'].includes(k.scope)) {
       throw new UnauthorizedException('Invalid API key');
     }
     return k;
