@@ -109,6 +109,9 @@ export class ToolsController {
   @Get('install-rmm-native.ps1')
   serveRmmOneLiner(@Res() res: Response) {
     const script = `#Requires -RunAsAdministrator
+# Process-scope bypass so we can dot-source the installer we just extracted.
+try { Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force -ErrorAction Stop } catch { }
+
 $zip = "$env:TEMP\\itamls-rmm-native.zip"
 $dir = "$env:TEMP\\itamls-rmm-native"
 $api = $env:ITAMLS_API_BASE
@@ -119,9 +122,17 @@ if (-not $api) {
   }
 }
 if (-not $api) { throw 'Cannot determine API base - set ITAMLS_API_BASE env var or enrol the PC first.' }
+
 Invoke-WebRequest "$api/tools/itamls-rmm-native.zip" -OutFile $zip -UseBasicParsing
 if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
 Expand-Archive $zip -DestinationPath $dir -Force
+
+# Strip Mark-of-the-Web from everything we just extracted. Without this
+# the installer hits "running scripts is disabled on this system" even
+# with ExecutionPolicy=Bypass because MOTW overrides it.
+Get-ChildItem -Path $dir -Recurse -Include *.ps1,*.psm1,*.dll,*.exe -ErrorAction SilentlyContinue |
+    ForEach-Object { Unblock-File -LiteralPath $_.FullName -ErrorAction SilentlyContinue }
+
 . "$dir\\Install-ItamlsRmmNative.ps1"
 Install-ItamlsRmmNative -Source $dir
 `;
