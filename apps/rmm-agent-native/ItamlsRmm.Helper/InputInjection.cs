@@ -72,6 +72,18 @@ public static class InputInjection
             case "key_up":
                 SendKey((ushort)payload.GetProperty("vk").GetInt32(), down: false);
                 break;
+            case "block_local_input":
+                // user32.BlockInput: stops the LOCAL keyboard + mouse at the
+                // PC so a store staff member can't fight the technician for
+                // control. Still lets our SendInput calls through (they're
+                // synthetic, inside the same desktop). Requires the calling
+                // process to be at Medium+ integrity - we are (HighestAvailable).
+                {
+                    bool block = payload.TryGetProperty("enabled", out var enp) && enp.GetBoolean();
+                    bool ok = BlockInput(block);
+                    Log($"BlockInput({block}) ok={ok} err={(ok ? 0 : Marshal.GetLastWin32Error())}");
+                }
+                break;
         }
     }
 
@@ -113,9 +125,19 @@ public static class InputInjection
         }
 
         if (!moveOnly) {
+            // Send the move FIRST, then sleep a tick before the click. Some
+            // shell elements (Windows 11's StartMenuExperienceHost especially)
+            // throw away clicks that arrive in the same SendInput batch as a
+            // move, treating them as part of a swipe gesture. Separating the
+            // two calls with a tiny delay makes the click register.
+            if (inputs.Count > 0) {
+                SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>());
+                Thread.Sleep(10);
+            }
             var click = new INPUT { type = INPUT_MOUSE };
             click.U.mi = new MOUSEINPUT { dwFlags = buttonFlag };
-            inputs.Add(click);
+            SendInput(1, new[] { click }, Marshal.SizeOf<INPUT>());
+            return;
         }
 
         if (inputs.Count > 0)
@@ -227,4 +249,6 @@ public static class InputInjection
     private static extern int GetSystemMetrics(int nIndex);
     [DllImport("user32.dll")]
     private static extern uint MapVirtualKey(uint uCode, uint uMapType);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool BlockInput(bool fBlockIt);
 }

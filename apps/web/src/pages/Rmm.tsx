@@ -867,6 +867,7 @@ function ScriptEditor({ initial, onCancel, onSaved }: {
 export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClose: () => void }) {
   const token  = useAuth((s) => s.token);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [blockLocal, setBlockLocal] = useState(false);
   const wsRef     = useRef<WebSocket | null>(null);
   const screenRef = useRef<{ w: number; h: number }>({ w: 1920, h: 1080 });
   const [stats, setStats] = useState({ connected: false, fps: 0, lastSeq: 0, lastBytes: 0 });
@@ -902,7 +903,20 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
         img.src = 'data:image/jpeg;base64,' + m.jpeg;
       } catch { /* ignore */ }
     };
-    return () => { try { ws.close(); } catch { /* ignore */ } };
+    // Safety net - if the browser kills the socket WITHOUT us going through
+    // Close session (user closed the tab/window, OS crashed the browser,
+    // etc.), send a last-ditch unblock so the store PC isn't left with its
+    // keyboard + mouse frozen.
+    const beforeUnload = () => {
+      try { ws.send(JSON.stringify({ type: 'remote_input', payload: { kind: 'block_local_input', enabled: false } })); } catch { /* ignore */ }
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+
+    return () => {
+      window.removeEventListener('beforeunload', beforeUnload);
+      try { ws.send(JSON.stringify({ type: 'remote_input', payload: { kind: 'block_local_input', enabled: false } })); } catch { /* ignore */ }
+      try { ws.close(); } catch { /* ignore */ }
+    };
   }, [agentPcId, token]);
 
   // Window-level keyboard forwarder. Attaches to window so key events are
@@ -960,7 +974,69 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
           <span className="text-slate-400">{stats.fps} fps · {Math.round(stats.lastBytes / 1024)} KB · seq {stats.lastSeq}</span>
           <span className="text-slate-400">· {screenRef.current.w}×{screenRef.current.h}</span>
         </div>
-        <button className="btn-ghost text-slate-100 hover:text-white" onClick={onClose}>
+        {/* Special-key toolbar: these keys / combos can't be forwarded via
+            the browser's normal keyboard events because the local OS
+            intercepts them (Windows key opens YOUR start menu, Alt+Tab
+            switches YOUR apps, etc.). Each button here sends the raw VK
+            codes down the pipe so the remote PC acts on them instead. */}
+        <div className="flex items-center gap-1">
+          <button className="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-700" title="Send Windows key (open Start menu on remote PC)"
+            onClick={() => { sendInput({ kind: 'key_down', vk: 91 }); setTimeout(() => sendInput({ kind: 'key_up', vk: 91 }), 50); }}>
+            ⊞ Win
+          </button>
+          <button className="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-700" title="Send Alt+Tab (switch apps on remote PC)"
+            onClick={() => {
+              sendInput({ kind: 'key_down', vk: 18 });  // Alt
+              setTimeout(() => sendInput({ kind: 'key_down', vk: 9 }),  30);  // Tab
+              setTimeout(() => sendInput({ kind: 'key_up',   vk: 9 }),  80);
+              setTimeout(() => sendInput({ kind: 'key_up',   vk: 18 }), 130);
+            }}>
+            Alt+Tab
+          </button>
+          <button className="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-700" title="Send Ctrl+Alt+Del (SAS) — opens the Windows security screen on the remote PC"
+            onClick={() => {
+              sendInput({ kind: 'key_down', vk: 17 }); // Ctrl
+              sendInput({ kind: 'key_down', vk: 18 }); // Alt
+              setTimeout(() => sendInput({ kind: 'key_down', vk: 46 }), 30); // Del
+              setTimeout(() => sendInput({ kind: 'key_up',   vk: 46 }), 80);
+              setTimeout(() => sendInput({ kind: 'key_up',   vk: 18 }), 120);
+              setTimeout(() => sendInput({ kind: 'key_up',   vk: 17 }), 150);
+            }}>
+            Ctrl+Alt+Del
+          </button>
+          <button className="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-700" title="Send Escape"
+            onClick={() => { sendInput({ kind: 'key_down', vk: 27 }); setTimeout(() => sendInput({ kind: 'key_up', vk: 27 }), 50); }}>
+            Esc
+          </button>
+          <button
+            className={`rounded border px-2 py-0.5 ${
+              blockLocal
+                ? 'border-amber-400 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+                : 'border-slate-600 hover:bg-slate-700'
+            }`}
+            title={blockLocal
+              ? 'Local keyboard + mouse at the PC are currently BLOCKED - click to re-enable'
+              : 'Block local keyboard + mouse at the PC so the user can\'t interfere while you work'}
+            onClick={() => {
+              const next = !blockLocal;
+              sendInput({ kind: 'block_local_input', enabled: next });
+              setBlockLocal(next);
+            }}
+          >
+            {blockLocal ? '🛇 User input blocked' : '🛇 Block user input'}
+          </button>
+        </div>
+        <button
+          className="btn-ghost text-slate-100 hover:text-white"
+          onClick={() => {
+            // Safety: always release the local-input block on exit so we
+            // don't leave the store PC with its keyboard + mouse frozen.
+            if (blockLocal) {
+              try { sendInput({ kind: 'block_local_input', enabled: false }); } catch { /* ignore */ }
+            }
+            onClose();
+          }}
+        >
           <X size={13}/>Close session
         </button>
       </header>
@@ -968,7 +1044,7 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
         <canvas
           ref={canvasRef}
           tabIndex={0}
-          className="max-h-full max-w-full cursor-crosshair outline-none"
+          className="max-h-full max-w-full cursor-default outline-none"
           onMouseMove={(e) => { const p = canvasToScreen(e); sendInput({ kind: 'mouse_move', ...p }); }}
           onMouseDown={(e) => { e.preventDefault(); canvasRef.current?.focus(); const p = canvasToScreen(e); sendInput({ kind: 'mouse_down', button: buttonName(e.button), ...p }); }}
           onMouseUp={(e)   => { e.preventDefault(); const p = canvasToScreen(e); sendInput({ kind: 'mouse_up',   button: buttonName(e.button), ...p }); }}
