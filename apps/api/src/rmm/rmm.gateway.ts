@@ -262,6 +262,19 @@ export class RmmGateway implements OnModuleInit {
       case 'session_state':
         this.emit(ws.agentPcId!, { type: 'session_state', data: msg });
         break;
+      case 'clipboard_change':
+        // Remote PC's clipboard changed - push it to any attached viewer so
+        // the tech's local clipboard stays in sync. Tiny payload; no need
+        // to persist anywhere.
+        this.emit(ws.agentPcId!, { type: 'clipboard_change', text: msg.text });
+        break;
+      case 'monitor_list':
+      case 'helper_hello':
+      case 'helper_error':
+      case 'audio_chunk':
+        // Pass-throughs for events the viewer handles but we don't persist.
+        this.emit(ws.agentPcId!, msg);
+        break;
       default:
         this.logger.warn(`Unknown agent msg: ${msg.type}`);
     }

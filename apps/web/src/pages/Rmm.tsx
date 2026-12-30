@@ -868,6 +868,11 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
   const token  = useAuth((s) => s.token);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [blockLocal, setBlockLocal] = useState(false);
+  // Remembers the last clipboard value the REMOTE PC told us about, so when
+  // we read the local clipboard on Ctrl+V we can skip the push if nothing
+  // actually changed - avoids a feedback loop where remote-sent text is
+  // immediately bounced back as a CLIPBOARD_SET.
+  const lastRemoteClipRef = useRef<string>('');
   const wsRef     = useRef<WebSocket | null>(null);
   const screenRef = useRef<{ w: number; h: number }>({ w: 1920, h: 1080 });
   const [stats, setStats] = useState({ connected: false, fps: 0, lastSeq: 0, lastBytes: 0 });
@@ -885,6 +890,17 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
     ws.onmessage = (ev) => {
       try {
         const m = JSON.parse(ev.data);
+        if (m.type === 'clipboard_change') {
+          // Remote PC copied something - mirror into the tech's local
+          // clipboard so Ctrl+V on the tech's own machine pastes it.
+          // Track the last value so our own echo doesn't bounce back and
+          // forth as a loop with the Ctrl+V handler below.
+          if (typeof m.text === 'string') {
+            lastRemoteClipRef.current = m.text;
+            navigator.clipboard?.writeText(m.text).catch(() => { /* permission denied, ignore */ });
+          }
+          return;
+        }
         if (m.type !== 'view_frame') return;
         screenRef.current = { w: m.w, h: m.h };
         const now = performance.now();
@@ -933,6 +949,30 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
       // (F5 to refresh this window, F12 for devtools, Ctrl+W to close).
       if (e.key === 'F5' || e.key === 'F12' ||
           ((e.ctrlKey || e.metaKey) && (e.key === 'w' || e.key === 'W'))) return;
+
+      // Ctrl+V handling: before forwarding the keystroke, grab whatever is
+      // on the tech's local clipboard and push it to the remote PC's
+      // clipboard via CLIPBOARD_SET. That way the subsequent Ctrl+V on the
+      // remote pastes what the tech actually has in their local clipboard,
+      // not something stale from a previous session. Fire-and-forget - the
+      // keystroke still gets sent so a 50ms delay in the pipe isn't an
+      // issue (CLIPBOARD_SET races the Ctrl+V and typically lands first).
+      if (kind === 'key_down' && (e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V')) {
+        navigator.clipboard?.readText().then((text) => {
+          if (typeof text === 'string' && text !== lastRemoteClipRef.current) {
+            lastRemoteClipRef.current = text;
+            try {
+              ws.send(JSON.stringify({
+                type: 'cmd',
+                id:   `clip-${Date.now()}`,
+                kind: 'CLIPBOARD_SET',
+                payload: { text },
+              }));
+            } catch { /* ignore */ }
+          }
+        }).catch(() => { /* permission denied, pastes stale remote clipboard */ });
+      }
+
       e.preventDefault();
       ws.send(JSON.stringify({ type: 'remote_input', payload: { kind, vk: e.keyCode } }));
     };
