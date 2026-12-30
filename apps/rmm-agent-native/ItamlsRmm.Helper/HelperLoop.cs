@@ -182,6 +182,56 @@ public sealed class HelperLoop
                         await Result(id, "DONE", 0, "clipboard set", "");
                     } catch (Exception e) { await Result(id, "FAILED", -1, "", e.Message); }
                     break;
+                case "FILE_PULL": {
+                    // Tech wants to download a file from the remote PC.
+                    // Payload: { path: "C:\\Users\\USER\\Desktop\\log.txt" }
+                    // Result:  stdout = base64 of file bytes (small files only;
+                    //          >10MB should use chunked FILE_CHUNK messages
+                    //          which we can add later if needed).
+                    try {
+                        var path = payload.GetProperty("path").GetString() ?? "";
+                        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) {
+                            await Result(id, "FAILED", -1, "", $"File not found: {path}");
+                            break;
+                        }
+                        var fi = new FileInfo(path);
+                        if (fi.Length > 15 * 1024 * 1024) {
+                            await Result(id, "FAILED", -1, "", $"File too large for inline transfer ({fi.Length / 1024 / 1024} MB, max 15 MB).");
+                            break;
+                        }
+                        var bytes = await File.ReadAllBytesAsync(path);
+                        var b64   = Convert.ToBase64String(bytes);
+                        await Result(id, "DONE", 0, b64, "");
+                    } catch (Exception e) { await Result(id, "FAILED", -1, "", e.Message); }
+                    break;
+                }
+                case "FILE_PUSH": {
+                    // Tech is uploading a file to the remote PC.
+                    // Payload: { path: "C:\\Users\\USER\\Desktop\\upload.txt",
+                    //            data: "<base64>" }
+                    // If path is a directory (ends with \ or is an existing
+                    // folder) we append the fileName field; if no path given
+                    // we drop it on the user's Desktop.
+                    try {
+                        string? data = payload.TryGetProperty("data", out var dp) ? dp.GetString() : null;
+                        string? path = payload.TryGetProperty("path", out var pp) ? pp.GetString() : null;
+                        string fileName = payload.TryGetProperty("fileName", out var fn) ? fn.GetString() ?? "upload.bin" : "upload.bin";
+                        if (string.IsNullOrEmpty(data)) { await Result(id, "FAILED", -1, "", "No file data."); break; }
+                        if (string.IsNullOrWhiteSpace(path)) {
+                            // Default: drop on the current user's Desktop.
+                            path = Path.Combine(
+                                Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
+                                fileName);
+                        } else if (Directory.Exists(path) || path!.EndsWith(@"\") || path.EndsWith("/")) {
+                            path = Path.Combine(path, fileName);
+                        }
+                        var bytes = Convert.FromBase64String(data!);
+                        Directory.CreateDirectory(Path.GetDirectoryName(path!) ?? ".");
+                        await File.WriteAllBytesAsync(path!, bytes);
+                        await Result(id, "DONE", 0, $"Saved to {path} ({bytes.Length} bytes)", "");
+                    } catch (Exception e) { await Result(id, "FAILED", -1, "", e.Message); }
+                    break;
+                }
                 case "SHELL":
                 case "SCRIPT": {
                     var script = payload.GetProperty("script").GetString() ?? "";

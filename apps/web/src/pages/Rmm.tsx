@@ -878,10 +878,20 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
   // touch events on canvas alone never do. The input is positioned off-screen
   // and its onInput / onKeyDown forward to sendInput.
   const softKbInputRef = useRef<HTMLInputElement>(null);
+  // Hidden <input type="file"> that the Upload button clicks. Keeps the
+  // native OS file picker without us having to render it.
+  const fileUploadInputRef = useRef<HTMLInputElement>(null);
   // Touch tracking for tap / drag / 2-finger gesture detection.
   const touchStartRef = useRef<{ x: number; y: number; t: number; fingers: number } | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const touchDraggingRef = useRef(false);
+  // Top-level toast so file-transfer progress + success / failure messages
+  // show up without stealing focus from the canvas.
+  const [toast, setToast] = useState<{ kind: 'info' | 'ok' | 'err'; text: string } | null>(null);
+  const toast5 = (kind: 'info' | 'ok' | 'err', text: string) => {
+    setToast({ kind, text });
+    window.setTimeout(() => setToast((t) => (t?.text === text ? null : t)), 5000);
+  };
   const wsRef     = useRef<WebSocket | null>(null);
   const screenRef = useRef<{ w: number; h: number }>({ w: 1920, h: 1080 });
   const [stats, setStats] = useState({ connected: false, fps: 0, lastSeq: 0, lastBytes: 0 });
@@ -899,6 +909,18 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
     ws.onmessage = (ev) => {
       try {
         const m = JSON.parse(ev.data);
+        if (m.type === 'cmd_result' || m.type === 'cmd_output') {
+          // Match FILE_PUSH / FILE_PULL responses by their command id so
+          // pushFile/pullFile resolve. The sendCmd map handles cleanup.
+          const payload = m.data ?? m;
+          const id = payload?.id ?? m.id;
+          if (id && pendingCmdsRef.current.has(id)) {
+            const cb = pendingCmdsRef.current.get(id)!;
+            pendingCmdsRef.current.delete(id);
+            cb(payload);
+          }
+          return;
+        }
         if (m.type === 'clipboard_change') {
           // Remote PC copied something - mirror into the tech's local
           // clipboard so Ctrl+V on the tech's own machine pastes it.
@@ -996,6 +1018,85 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
       window.removeEventListener('keyup',   ku);
     };
   }, []);
+
+  // --- File transfer ----------------------------------------------------
+  // The service has a `cmd` channel for FILE_PUSH / FILE_PULL. We send JSON
+  // over the live viewer WS and correlate the result by command id. A
+  // single transfer is base64-encoded in-memory - 15 MB cap enforced
+  // helper-side to keep WS message sizes sane.
+  const pendingCmdsRef = useRef<Map<string, (r: any) => void>>(new Map());
+
+  function sendCmd(kind: string, payload: any): Promise<any> {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('not connected'));
+    const id = `${kind.toLowerCase()}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+    return new Promise((resolve, reject) => {
+      pendingCmdsRef.current.set(id, (r) => {
+        if (r.status === 'DONE') resolve(r);
+        else reject(new Error(r.stderr || 'command failed'));
+      });
+      try {
+        ws.send(JSON.stringify({ type: 'cmd', id, kind, payload }));
+      } catch (e) {
+        pendingCmdsRef.current.delete(id);
+        reject(e);
+      }
+      // Transfer safety timeout - 2 min for big files.
+      setTimeout(() => {
+        if (pendingCmdsRef.current.has(id)) {
+          pendingCmdsRef.current.delete(id);
+          reject(new Error('timed out'));
+        }
+      }, 120_000);
+    });
+  }
+
+  async function pushFile(file: File) {
+    if (file.size > 15 * 1024 * 1024) {
+      toast5('err', `${file.name} is ${Math.round(file.size / 1024 / 1024)} MB — max 15 MB.`);
+      return;
+    }
+    toast5('info', `Uploading ${file.name}…`);
+    try {
+      const data = await fileToBase64(file);
+      const r = await sendCmd('FILE_PUSH', { fileName: file.name, data });
+      toast5('ok', r.stdout || `${file.name} uploaded.`);
+    } catch (e: any) {
+      toast5('err', `Upload failed: ${e?.message ?? e}`);
+    }
+  }
+
+  async function pullFile(path: string) {
+    toast5('info', `Pulling ${path}…`);
+    try {
+      const r = await sendCmd('FILE_PULL', { path });
+      // Result stdout = base64 bytes.
+      const bytes = Uint8Array.from(atob(r.stdout), (c) => c.charCodeAt(0));
+      const blob = new Blob([bytes]);
+      const url  = URL.createObjectURL(blob);
+      const a    = document.createElement('a');
+      a.href = url;
+      a.download = path.split(/[\\/]/).pop() || 'download.bin';
+      a.click();
+      URL.revokeObjectURL(url);
+      toast5('ok', `Downloaded ${a.download} (${bytes.length} bytes)`);
+    } catch (e: any) {
+      toast5('err', `Download failed: ${e?.message ?? e}`);
+    }
+  }
+
+  function fileToBase64(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => {
+        const s = r.result as string;
+        const idx = s.indexOf(',');
+        resolve(idx >= 0 ? s.slice(idx + 1) : s);
+      };
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(file);
+    });
+  }
 
   function sendInput(msg: any) {
     const ws = wsRef.current;
@@ -1100,6 +1201,29 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
           >
             <Keyboard size={12}/>
           </button>
+          {/* File upload button - opens a native file picker, base64-encodes
+              the file, sends FILE_PUSH over the live WS. Helper drops the
+              file on the remote user's Desktop. */}
+          <button
+            className="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-700"
+            title="Upload a file to the remote PC's Desktop"
+            onClick={() => fileUploadInputRef.current?.click()}
+          >
+            <Upload size={12}/>
+          </button>
+          {/* File download button - prompts for a remote path, pulls the
+              file, triggers a browser download. */}
+          <button
+            className="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-700"
+            title="Download a file from the remote PC"
+            onClick={() => {
+              const path = window.prompt('Enter the full path of the file to download from the remote PC:\n(e.g. C:\\Users\\USER\\Desktop\\log.txt)');
+              if (!path) return;
+              pullFile(path.trim());
+            }}
+          >
+            <Download size={12}/>
+          </button>
         </div>
         <button
           className="btn-ghost text-slate-100 hover:text-white"
@@ -1115,7 +1239,39 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
           <X size={13}/>Close session
         </button>
       </header>
-      <div className="flex flex-1 items-center justify-center overflow-auto bg-black p-2">
+      {/* Hidden <input type="file"> wired to the Upload toolbar button.
+          Accepts a single file; helper drops it on the remote user's Desktop
+          by default. */}
+      <input
+        ref={fileUploadInputRef}
+        type="file"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) pushFile(f);
+          e.currentTarget.value = '';
+        }}
+      />
+      {/* Transient toast - upload/download progress + result. */}
+      {toast && (
+        <div className={
+          'absolute left-1/2 top-16 z-10 -translate-x-1/2 rounded-md px-3 py-2 text-xs shadow-lg ' +
+          (toast.kind === 'ok'  ? 'bg-emerald-500 text-white'
+          : toast.kind === 'err' ? 'bg-rose-500 text-white'
+                                 : 'bg-slate-700 text-white')
+        }>
+          {toast.text}
+        </div>
+      )}
+      <div
+        className="relative flex flex-1 items-center justify-center overflow-auto bg-black p-2"
+        onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
+        onDrop={(e) => {
+          e.preventDefault();
+          const f = e.dataTransfer.files?.[0];
+          if (f) pushFile(f);
+        }}
+      >
         <canvas
           ref={canvasRef}
           tabIndex={0}
