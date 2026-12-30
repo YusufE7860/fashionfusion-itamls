@@ -22,15 +22,28 @@ import { Public } from '../common/decorators/permissions.decorator';
  */
 @Controller('tools')
 export class ToolsController {
+  /**
+   * Stream a .ps1 to the client with a UTF-8 BOM prepended. PowerShell on
+   * Windows reads .ps1 files as Windows-1252 by default UNLESS there's a
+   * UTF-8 BOM (EF BB BF) at the start, in which case it correctly decodes
+   * the file as UTF-8. Our scripts have em-dashes ("—") and other Unicode
+   * characters in strings; without the BOM, the agent PC parses them as
+   * garbage and the script fails to compile. With the BOM, every .ps1 we
+   * serve works regardless of what Unicode characters it contains.
+   */
+  private streamPs1WithBom(res: Response, file: string, filename: string) {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.write(Buffer.from([0xEF, 0xBB, 0xBF]));
+    fs.createReadStream(file).pipe(res);
+  }
+
   private resolveScript() { return this.resolveToolFile('Invoke-ITAMLSDiscovery.ps1'); }
 
   @Public()
   @Get('discover.ps1')
   serve(@Res() res: Response) {
-    const file = this.resolveScript();
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Content-Disposition', 'inline; filename="Invoke-ITAMLSDiscovery.ps1"');
-    fs.createReadStream(file).pipe(res);
+    this.streamPs1WithBom(res, this.resolveScript(), 'Invoke-ITAMLSDiscovery.ps1');
   }
 
   private resolveBackupScript() { return this.resolveToolFile('Invoke-ITAMLSBackup.ps1'); }
@@ -38,10 +51,7 @@ export class ToolsController {
   @Public()
   @Get('backup.ps1')
   serveBackup(@Res() res: Response) {
-    const file = this.resolveBackupScript();
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Content-Disposition', 'inline; filename="Invoke-ITAMLSBackup.ps1"');
-    fs.createReadStream(file).pipe(res);
+    this.streamPs1WithBom(res, this.resolveBackupScript(), 'Invoke-ITAMLSBackup.ps1');
   }
 
   private resolveMeshScript() { return this.resolveToolFile('Install-ITAMLSMeshAgent.ps1'); }
@@ -49,10 +59,7 @@ export class ToolsController {
   @Public()
   @Get('mesh-agent.ps1')
   serveMeshAgent(@Res() res: Response) {
-    const file = this.resolveMeshScript();
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Content-Disposition', 'inline; filename="Install-ITAMLSMeshAgent.ps1"');
-    fs.createReadStream(file).pipe(res);
+    this.streamPs1WithBom(res, this.resolveMeshScript(), 'Install-ITAMLSMeshAgent.ps1');
   }
 
   // ---------- Central tool-file resolver ----------
@@ -74,10 +81,7 @@ export class ToolsController {
   @Public()
   @Get('install-pc.ps1')
   serveInstallPc(@Res() res: Response) {
-    const file = this.resolveToolFile('install-pc.ps1');
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Content-Disposition', 'inline; filename="install-pc.ps1"');
-    fs.createReadStream(file).pipe(res);
+    this.streamPs1WithBom(res, this.resolveToolFile('install-pc.ps1'), 'install-pc.ps1');
   }
 
   /**
@@ -138,27 +142,21 @@ Install-ItamlsRmmNative -Source $dir
 `;
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Content-Disposition', 'inline; filename="install-rmm-native.ps1"');
-    res.send(script);
+    res.send("\uFEFF" + script);
   }
 
   /** The real installer (defines Install-ITAMLSAgent function). */
   @Public()
   @Get('install-itamlsagent.ps1')
   serveAgentInstaller(@Res() res: Response) {
-    const file = this.resolveToolFile('Install-ITAMLSAgent.ps1');
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Content-Disposition', 'inline; filename="Install-ITAMLSAgent.ps1"');
-    fs.createReadStream(file).pipe(res);
+    this.streamPs1WithBom(res, this.resolveToolFile('Install-ITAMLSAgent.ps1'), 'Install-ITAMLSAgent.ps1');
   }
 
   /** Software inventory collector — installed by the installer, run daily. */
   @Public()
   @Get('invoke-itamlsinventory.ps1')
   serveInventoryScript(@Res() res: Response) {
-    const file = this.resolveToolFile('Invoke-ITAMLSInventory.ps1');
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Content-Disposition', 'inline; filename="Invoke-ITAMLSInventory.ps1"');
-    fs.createReadStream(file).pipe(res);
+    this.streamPs1WithBom(res, this.resolveToolFile('Invoke-ITAMLSInventory.ps1'), 'Invoke-ITAMLSInventory.ps1');
   }
 
   /** Long-running RMM agent (WebSocket client). Downloaded by the installer
@@ -166,10 +164,7 @@ Install-ItamlsRmmNative -Source $dir
   @Public()
   @Get('invoke-itamlsrmm.ps1')
   serveRmmAgent(@Res() res: Response) {
-    const file = this.resolveToolFile('Invoke-ITAMLSRmm.ps1');
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Content-Disposition', 'inline; filename="Invoke-ITAMLSRmm.ps1"');
-    fs.createReadStream(file).pipe(res);
+    this.streamPs1WithBom(res, this.resolveToolFile('Invoke-ITAMLSRmm.ps1'), 'Invoke-ITAMLSRmm.ps1');
   }
 
   /** Native C# RMM agent — pre-built self-contained Windows service + helper.
@@ -238,17 +233,14 @@ Write-Host '✅ Done. Open ITAMLS → RMM; this PC should be online within ~60s.
 `;
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Content-Disposition', 'inline; filename="install-rmm-native.ps1"');
-    res.send(script);
+    res.send("\uFEFF" + script);
   }
 
   /** Alias so the daily-backup task's downloader hits the same casing. */
   @Public()
   @Get('invoke-itamlsbackup.ps1')
   serveBackupAlias(@Res() res: Response) {
-    const file = this.resolveToolFile('Invoke-ITAMLSBackup.ps1');
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Content-Disposition', 'inline; filename="Invoke-ITAMLSBackup.ps1"');
-    fs.createReadStream(file).pipe(res);
+    this.streamPs1WithBom(res, this.resolveToolFile('Invoke-ITAMLSBackup.ps1'), 'Invoke-ITAMLSBackup.ps1');
   }
 
   /**

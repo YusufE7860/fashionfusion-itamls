@@ -67,10 +67,10 @@ try {
 } catch {
     Log "Could not fetch config: $($_.Exception.Message)" 'ERROR'; exit 3
 }
-if (-not $cfg.isActive) { Log "PC or store backup is disabled — skipping" 'WARN'; exit 0 }
+if (-not $cfg.isActive) { Log "PC or store backup is disabled - skipping" 'WARN'; exit 0 }
 $paths = @($cfg.backupPaths)
-if ($paths.Count -eq 0) { Log "No backup paths configured yet — skipping" 'INFO'; exit 2 }
-Log ("Config OK — {0} path(s) to back up" -f $paths.Count)
+if ($paths.Count -eq 0) { Log "No backup paths configured yet - skipping" 'INFO'; exit 2 }
+Log ("Config OK - {0} path(s) to back up" -f $paths.Count)
 
 # --- 2. zip ---
 $zipPath = Join-Path $env:TEMP ("itamls-backup-" + (Get-Random) + ".zip")
