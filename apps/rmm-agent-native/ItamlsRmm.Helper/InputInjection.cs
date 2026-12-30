@@ -4,60 +4,199 @@ using System.Text.Json;
 namespace ItamlsRmm.Helper;
 
 /// <summary>
-/// Synthetic mouse + keyboard via user32. Payload shape matches what the
-/// browser viewer sends:
+/// Synthetic mouse + keyboard via user32's SendInput. Payload shape matches
+/// what the browser viewer sends:
 ///
 ///   kind: mouse_move | mouse_down | mouse_up | wheel | key_down | key_up
 ///   x, y          — screen coords (for mouse)
 ///   button        — left | middle | right
 ///   delta         — wheel notch (±120)
 ///   vk            — Windows virtual-key code
+///
+/// Why SendInput and not SetCursorPos + mouse_event:
+///   - SendInput is the modern, atomic API — move+click in one call avoids
+///     the race where mouse_event fires at the pre-SetCursorPos location.
+///   - Mouse coordinates use MOUSEEVENTF_ABSOLUTE with the normalized
+///     (0..65535) range scaled against the virtual screen, which handles
+///     multi-monitor and DPI scaling automatically.
+///   - Keyboard events use MapVirtualKey to look up the scan code, which
+///     DirectX/game style apps require (they ignore pure-VK keybd_event).
 /// </summary>
 public static class InputInjection
 {
     public static void Dispatch(JsonElement payload)
     {
-        var kind = payload.GetProperty("kind").GetString();
+        var kind = payload.TryGetProperty("kind", out var k) ? k.GetString() : null;
         switch (kind) {
-            case "mouse_move": SetCursorPos(payload.GetProperty("x").GetInt32(), payload.GetProperty("y").GetInt32()); break;
-            case "mouse_down": MouseButton(payload, down: true);  break;
-            case "mouse_up":   MouseButton(payload, down: false); break;
-            case "wheel":
-                mouse_event(MOUSEEVENTF_WHEEL, 0, 0, (uint)payload.GetProperty("delta").GetInt32(), UIntPtr.Zero);
+            case "mouse_move":
+                SendMouse(payload, 0, moveOnly: true);
                 break;
+            case "mouse_down":
+                SendMouse(payload, DownFlagFor(payload), moveOnly: false);
+                break;
+            case "mouse_up":
+                SendMouse(payload, UpFlagFor(payload), moveOnly: false);
+                break;
+            case "wheel": {
+                var input = new INPUT { type = INPUT_MOUSE };
+                input.U.mi = new MOUSEINPUT {
+                    dwFlags   = MOUSEEVENTF_WHEEL,
+                    mouseData = (uint)payload.GetProperty("delta").GetInt32(),
+                };
+                SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
+                break;
+            }
             case "key_down":
-                keybd_event((byte)payload.GetProperty("vk").GetInt32(), 0, 0, UIntPtr.Zero);
+                SendKey((ushort)payload.GetProperty("vk").GetInt32(), down: true);
                 break;
             case "key_up":
-                keybd_event((byte)payload.GetProperty("vk").GetInt32(), 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+                SendKey((ushort)payload.GetProperty("vk").GetInt32(), down: false);
                 break;
         }
     }
 
-    private static void MouseButton(JsonElement p, bool down)
-    {
-        if (p.TryGetProperty("x", out var xp) && p.TryGetProperty("y", out var yp))
-            SetCursorPos(xp.GetInt32(), yp.GetInt32());
-
-        string button = p.TryGetProperty("button", out var bp) ? (bp.GetString() ?? "left") : "left";
-        uint flag = button switch {
-            "right"  => down ? MOUSEEVENTF_RIGHTDOWN  : MOUSEEVENTF_RIGHTUP,
-            "middle" => down ? MOUSEEVENTF_MIDDLEDOWN : MOUSEEVENTF_MIDDLEUP,
-            _        => down ? MOUSEEVENTF_LEFTDOWN   : MOUSEEVENTF_LEFTUP,
+    private static uint DownFlagFor(JsonElement p) =>
+        (p.TryGetProperty("button", out var bp) ? bp.GetString() : "left") switch {
+            "right"  => MOUSEEVENTF_RIGHTDOWN,
+            "middle" => MOUSEEVENTF_MIDDLEDOWN,
+            _        => MOUSEEVENTF_LEFTDOWN,
         };
-        mouse_event(flag, 0, 0, 0, UIntPtr.Zero);
+    private static uint UpFlagFor(JsonElement p) =>
+        (p.TryGetProperty("button", out var bp) ? bp.GetString() : "left") switch {
+            "right"  => MOUSEEVENTF_RIGHTUP,
+            "middle" => MOUSEEVENTF_MIDDLEUP,
+            _        => MOUSEEVENTF_LEFTUP,
+        };
+
+    private static void SendMouse(JsonElement p, uint buttonFlag, bool moveOnly)
+    {
+        int x = p.TryGetProperty("x", out var xp) ? xp.GetInt32() : int.MinValue;
+        int y = p.TryGetProperty("y", out var yp) ? yp.GetInt32() : int.MinValue;
+
+        var inputs = new List<INPUT>(2);
+
+        // Move: absolute coords on virtual screen, normalized 0..65535.
+        if (x != int.MinValue && y != int.MinValue) {
+            int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            int vw = Math.Max(1, GetSystemMetrics(SM_CXVIRTUALSCREEN));
+            int vh = Math.Max(1, GetSystemMetrics(SM_CYVIRTUALSCREEN));
+            int nx = (int)(((double)(x - vx) / vw) * 65535.0);
+            int ny = (int)(((double)(y - vy) / vh) * 65535.0);
+            var move = new INPUT { type = INPUT_MOUSE };
+            move.U.mi = new MOUSEINPUT {
+                dx       = nx,
+                dy       = ny,
+                dwFlags  = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+            };
+            inputs.Add(move);
+        }
+
+        if (!moveOnly) {
+            var click = new INPUT { type = INPUT_MOUSE };
+            click.U.mi = new MOUSEINPUT { dwFlags = buttonFlag };
+            inputs.Add(click);
+        }
+
+        if (inputs.Count > 0)
+            SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>());
     }
 
-    private const uint MOUSEEVENTF_LEFTDOWN   = 0x0002;
-    private const uint MOUSEEVENTF_LEFTUP     = 0x0004;
-    private const uint MOUSEEVENTF_RIGHTDOWN  = 0x0008;
-    private const uint MOUSEEVENTF_RIGHTUP    = 0x0010;
-    private const uint MOUSEEVENTF_MIDDLEDOWN = 0x0020;
-    private const uint MOUSEEVENTF_MIDDLEUP   = 0x0040;
-    private const uint MOUSEEVENTF_WHEEL      = 0x0800;
-    private const uint KEYEVENTF_KEYUP        = 0x0002;
+    private static void SendKey(ushort vk, bool down)
+    {
+        ushort scan = (ushort)MapVirtualKey(vk, 0 /* MAPVK_VK_TO_VSC */);
+        bool extended = IsExtendedKey(vk);
 
-    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
-    [DllImport("user32.dll")] private static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
-    [DllImport("user32.dll")] private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+        uint flags = KEYEVENTF_SCANCODE;
+        if (!down)   flags |= KEYEVENTF_KEYUP;
+        if (extended) flags |= KEYEVENTF_EXTENDEDKEY;
+
+        var input = new INPUT { type = INPUT_KEYBOARD };
+        input.U.ki = new KEYBDINPUT {
+            wVk      = vk,
+            wScan    = scan,
+            dwFlags  = flags,
+        };
+        SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
+    }
+
+    // Extended-key set per the Keybd_event docs. Arrow keys, nav keys,
+    // numpad enter, right-ctrl / right-alt, Print Screen all need the
+    // extended-key flag or Windows routes them to the wrong scan code.
+    private static bool IsExtendedKey(ushort vk) => vk is
+        0x21 /*PageUp*/ or 0x22 /*PageDn*/ or 0x23 /*End*/ or 0x24 /*Home*/ or
+        0x25 /*Left*/   or 0x26 /*Up*/     or 0x27 /*Right*/ or 0x28 /*Down*/ or
+        0x2D /*Insert*/ or 0x2E /*Delete*/ or 0x2C /*PrtScr*/ or
+        0x90 /*NumLock*/ or 0x5B /*LWin*/ or 0x5C /*RWin*/ or 0x5D /*Apps*/;
+
+    // --- P/Invoke --------------------------------------------------------
+
+    private const int INPUT_MOUSE    = 0;
+    private const int INPUT_KEYBOARD = 1;
+
+    private const uint MOUSEEVENTF_MOVE        = 0x0001;
+    private const uint MOUSEEVENTF_LEFTDOWN    = 0x0002;
+    private const uint MOUSEEVENTF_LEFTUP      = 0x0004;
+    private const uint MOUSEEVENTF_RIGHTDOWN   = 0x0008;
+    private const uint MOUSEEVENTF_RIGHTUP     = 0x0010;
+    private const uint MOUSEEVENTF_MIDDLEDOWN  = 0x0020;
+    private const uint MOUSEEVENTF_MIDDLEUP    = 0x0040;
+    private const uint MOUSEEVENTF_WHEEL       = 0x0800;
+    private const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
+    private const uint MOUSEEVENTF_ABSOLUTE    = 0x8000;
+
+    private const uint KEYEVENTF_EXTENDEDKEY   = 0x0001;
+    private const uint KEYEVENTF_KEYUP         = 0x0002;
+    private const uint KEYEVENTF_SCANCODE      = 0x0008;
+
+    private const int SM_XVIRTUALSCREEN  = 76;
+    private const int SM_YVIRTUALSCREEN  = 77;
+    private const int SM_CXVIRTUALSCREEN = 78;
+    private const int SM_CYVIRTUALSCREEN = 79;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MOUSEINPUT {
+        public int    dx;
+        public int    dy;
+        public uint   mouseData;
+        public uint   dwFlags;
+        public uint   time;
+        public UIntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KEYBDINPUT {
+        public ushort wVk;
+        public ushort wScan;
+        public uint   dwFlags;
+        public uint   time;
+        public UIntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct HARDWAREINPUT {
+        public uint   uMsg;
+        public ushort wParamL;
+        public ushort wParamH;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputUnion {
+        [FieldOffset(0)] public MOUSEINPUT    mi;
+        [FieldOffset(0)] public KEYBDINPUT    ki;
+        [FieldOffset(0)] public HARDWAREINPUT hi;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct INPUT {
+        public int        type;
+        public InputUnion U;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int nIndex);
+    [DllImport("user32.dll")]
+    private static extern uint MapVirtualKey(uint uCode, uint uMapType);
 }

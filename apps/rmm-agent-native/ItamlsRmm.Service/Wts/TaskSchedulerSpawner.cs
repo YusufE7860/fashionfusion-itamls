@@ -137,7 +137,11 @@ public sealed class TaskSchedulerSpawner
   <Principals>
     <Principal id="Author">
       <GroupId>S-1-5-32-545</GroupId>
-      <RunLevel>LeastPrivilege</RunLevel>
+      <!-- HighestAvailable: use the user's full token (High integrity on
+           admins, Medium on standard users). Required for input injection
+           to pass Windows UIPI checks when the user interacts with
+           elevated windows (Task Manager, UAC prompt, admin cmd). -->
+      <RunLevel>HighestAvailable</RunLevel>
     </Principal>
   </Principals>
   <Settings>

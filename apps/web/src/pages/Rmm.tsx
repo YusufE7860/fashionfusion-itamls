@@ -45,11 +45,35 @@ type Conn = {
 type NavKey = { group: 'ALL' | 'ONLINE' | 'OFFLINE' | 'STORE' | 'HQ' | 'SCOPE'; value?: string };
 
 export function Rmm() {
+  const qc = useQueryClient();
   const conns = useQuery({
     queryKey: ['rmm-connections'],
     queryFn: () => api.get<Conn[]>('/rmm/connections').then((r) => r.data),
     refetchInterval: 5_000,
   });
+
+  const renamePc = useMutation({
+    mutationFn: ({ pcId, name }: { pcId: string; name: string }) =>
+      api.patch(`/agents/pcs/${pcId}/name`, { name }).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['rmm-connections'] }),
+  });
+
+  const handleRename = (c: Conn) => {
+    const current = c.pcName ?? '';
+    const entered = window.prompt('Rename this PC (1-60 characters)', current);
+    if (entered == null) return;
+    const trimmed = entered.trim();
+    if (!trimmed || trimmed === current) return;
+    renamePc.mutate(
+      { pcId: c.agentPcId, name: trimmed },
+      {
+        onError: (e: any) => {
+          const msg = e?.response?.data?.message ?? e?.message ?? 'Rename failed';
+          window.alert(msg);
+        },
+      },
+    );
+  };
 
   const [selected, setSelected] = useState<string | null>(null);
   const [picked, setPicked]     = useState<Set<string>>(new Set());
@@ -190,7 +214,14 @@ export function Rmm() {
                         <StatusLed online={c.isOnline} lastSeen={c.lastSeenAt}/>
                       </td>
                       <td className="px-2 py-1 text-ink-50">
-                        {c.pcName ?? c.osName ?? c.agentPcId.slice(0, 10)}
+                        <span>{c.pcName ?? c.osName ?? c.agentPcId.slice(0, 10)}</span>
+                        <button
+                          className="ml-2 align-middle text-ink-300 hover:text-brand-500"
+                          title="Rename this PC"
+                          onClick={(e) => { e.stopPropagation(); handleRename(c); }}
+                        >
+                          <Edit3 size={11}/>
+                        </button>
                       </td>
                       <td className="px-2 py-1 text-ink-200">
                         {c.scope === 'HQ'
