@@ -36,6 +36,14 @@ public sealed class HelperLoop
 
     public async Task RunAsync()
     {
+        // Install global low-level mouse + keyboard hooks. They're pure
+        // pass-through but their presence keeps Windows' input subsystem
+        // in a permissive-synthetic-input state so SendInput can click
+        // shell elements (Start button, taskbar) without needing UIAccess.
+        // Same technique VSA X / SplashTop / TeamViewer use.
+        InputInjection.EnsureHooksInstalled();
+
+
         // IMPORTANT: Do NOT initialize the capture backend here. DXGI's
         // D3D11CreateDevice can access-violate natively (bypassing managed
         // try/catch) when the helper was spawned via CreateProcessAsUser

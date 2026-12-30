@@ -29,6 +29,47 @@ public static class InputInjection
     // to one entry per second for mouse_move (otherwise it spams), full
     // rate for buttons / keys / wheel.
     private static DateTime _lastMoveLog = DateTime.MinValue;
+
+    // Global low-level input hooks. These are PURE PASS-THROUGH - they don't
+    // modify events. But their mere EXISTENCE keeps Windows' input subsystem
+    // in a permissive-synthetic-input state session-wide, which is exactly
+    // what commercial RMM tools (VSA X, SplashTop, TeamViewer) rely on to
+    // click shell elements like the Start button without needing UIAccess.
+    // Without these hooks installed, our SendInput calls only work while
+    // ANOTHER RMM product's hook happens to be active.
+    //
+    // Hooks must be installed by a thread with a message pump, so we spin
+    // up a dedicated STA thread for them and run GetMessage() forever.
+    private static IntPtr _mouseHook = IntPtr.Zero;
+    private static IntPtr _keyboardHook = IntPtr.Zero;
+    private static Thread? _hookThread;
+    private static LowLevelProc? _mouseProc;    // kept alive against GC
+    private static LowLevelProc? _keyboardProc;
+
+    public static void EnsureHooksInstalled()
+    {
+        if (_hookThread is not null) return;
+        _hookThread = new Thread(() => {
+            try {
+                _mouseProc    = (nCode, wParam, lParam) => CallNextHookEx(_mouseHook,    nCode, wParam, lParam);
+                _keyboardProc = (nCode, wParam, lParam) => CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
+                var hModule = GetModuleHandle(null);
+                _mouseHook    = SetWindowsHookEx(WH_MOUSE_LL,    _mouseProc,    hModule, 0);
+                _keyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, _keyboardProc, hModule, 0);
+                Log($"hooks installed mouse={_mouseHook != IntPtr.Zero} keyboard={_keyboardHook != IntPtr.Zero}");
+
+                // Message pump - required for low-level hooks to fire at all.
+                while (GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0) {
+                    TranslateMessage(ref msg);
+                    DispatchMessage(ref msg);
+                }
+            } catch (Exception ex) {
+                Log($"hook thread crashed: {ex.Message}");
+            }
+        }) { IsBackground = true, Name = "itamls-input-hook" };
+        _hookThread.SetApartmentState(ApartmentState.STA);
+        _hookThread.Start();
+    }
     private static void Log(string s)
     {
         try {
@@ -251,4 +292,35 @@ public static class InputInjection
     private static extern uint MapVirtualKey(uint uCode, uint uMapType);
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool BlockInput(bool fBlockIt);
+
+    // --- Global low-level hooks ------------------------------------------
+
+    private const int WH_KEYBOARD_LL = 13;
+    private const int WH_MOUSE_LL    = 14;
+
+    private delegate IntPtr LowLevelProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MSG {
+        public IntPtr hwnd;
+        public uint   message;
+        public IntPtr wParam;
+        public IntPtr lParam;
+        public uint   time;
+        public int    pt_x;
+        public int    pt_y;
+    }
+
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelProc lpfn, IntPtr hMod, uint dwThreadId);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr GetModuleHandle(string? lpModuleName);
+    [DllImport("user32.dll")]
+    private static extern int GetMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+    [DllImport("user32.dll")]
+    private static extern bool TranslateMessage(ref MSG lpMsg);
+    [DllImport("user32.dll")]
+    private static extern IntPtr DispatchMessage(ref MSG lpMsg);
 }
