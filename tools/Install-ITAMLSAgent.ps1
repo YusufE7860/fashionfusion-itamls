@@ -94,6 +94,26 @@ function Install-ITAMLSAgent {
     $installDir = "$env:ProgramData\ITAMLS"
     New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 
+    # If the caller didn't supply -PcName explicitly, ask the technician for
+    # a friendly name (e.g. "POS1", "Back Office", "HR Laptop Fatima"). Only
+    # prompt in an interactive session - automated/MDM runs where no console
+    # input is attached silently default to COMPUTERNAME.
+    if (-not $PSBoundParameters.ContainsKey('PcName')) {
+        if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+            Write-Host ''
+            Write-Host '================================================================' -ForegroundColor Cyan
+            Write-Host ' NAME THIS PC' -ForegroundColor Cyan
+            Write-Host '================================================================' -ForegroundColor Cyan
+            Write-Host " Default (Windows computer name): $env:COMPUTERNAME" -ForegroundColor DarkGray
+            Write-Host ' Suggested examples: POS1, POS2, BackOffice, Manager-Laptop' -ForegroundColor DarkGray
+            Write-Host ''
+            $entered = Read-Host 'PC name (press Enter to keep the default)'
+            if (-not [string]::IsNullOrWhiteSpace($entered)) {
+                $PcName = $entered.Trim()
+            }
+        }
+    }
+
     # --- 1. Enrol ---
     Step 1 5 "Enrolling this PC with ITAMLS"
     LogS "Contacting $Api/agents/enroll as $PcName"

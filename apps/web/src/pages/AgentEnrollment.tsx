@@ -174,6 +174,30 @@ export function AgentEnrollment() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['agent-pcs'] }),
   });
 
+  const renamePc = useMutation({
+    mutationFn: ({ pcId, name }: { pcId: string; name: string }) =>
+      api.patch(`/agents/pcs/${pcId}/name`, { name }).then((r) => r.data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['agent-pcs'] }),
+  });
+
+  // Click-to-rename: inline prompt. Minimal UX - serious edit needs a modal
+  // but this is one line and matches how Active toggle is also one line.
+  const handleRename = (pc: { id: string; name: string }) => {
+    const entered = window.prompt('Rename PC (1-60 characters)', pc.name);
+    if (entered == null) return;
+    const trimmed = entered.trim();
+    if (!trimmed || trimmed === pc.name) return;
+    renamePc.mutate(
+      { pcId: pc.id, name: trimmed },
+      {
+        onError: (e: any) => {
+          const msg = e?.response?.data?.message ?? e?.message ?? 'Rename failed';
+          window.alert(msg);
+        },
+      },
+    );
+  };
+
   const canIssue = mode === 'STORE' ? !!storeId : !!departmentId;
 
   const [pcTab, setPcTab] = useState<'ALL' | 'STORE' | 'HQ'>(
@@ -439,7 +463,18 @@ export function AgentEnrollment() {
                   <td className="py-2 text-xs">
                     {pc.store ? `${pc.store.code} — ${pc.store.name}` : pc.department ? `HQ / ${pc.department.name}` : '—'}
                   </td>
-                  <td className="py-2 text-xs font-semibold">{pc.name}</td>
+                  <td className="py-2 text-xs font-semibold">
+                    <span>{pc.name}</span>
+                    {canManage && (
+                      <button
+                        className="ml-2 align-middle text-xs text-slate-400 hover:text-blue-600"
+                        title="Rename this PC"
+                        onClick={() => handleRename(pc)}
+                      >
+                        ✎
+                      </button>
+                    )}
+                  </td>
                   <td className="py-2 text-xs">{pc.osVersion ?? '—'}</td>
                   <td className="py-2 text-xs font-mono">{pc.ipAddress ?? '—'}</td>
                   <td className="py-2 text-xs">{pc.lastSeenAt ? new Date(pc.lastSeenAt).toLocaleString() : '—'}</td>

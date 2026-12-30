@@ -478,4 +478,25 @@ export class AgentsService {
     if (!pc) throw new NotFoundException();
     return this.prisma.storePc.update({ where: { id: pcId }, data: { isActive } });
   }
+
+  async renamePc(pcId: string, name: string) {
+    if (!name || name.length < 1 || name.length > 60) {
+      throw new BadRequestException('Name must be 1-60 characters.');
+    }
+    const pc = await this.prisma.storePc.findUnique({ where: { id: pcId } });
+    if (!pc) throw new NotFoundException();
+    // Enforce the per-scope unique-name constraint explicitly so we return a
+    // friendly error instead of a Prisma P2002.
+    const dup = await this.prisma.storePc.findFirst({
+      where: {
+        id:           { not: pcId },
+        name,
+        storeId:      pc.storeId ?? undefined,
+        departmentId: pc.departmentId ?? undefined,
+      },
+      select: { id: true },
+    });
+    if (dup) throw new BadRequestException(`Another PC in this scope is already called "${name}".`);
+    return this.prisma.storePc.update({ where: { id: pcId }, data: { name } });
+  }
 }

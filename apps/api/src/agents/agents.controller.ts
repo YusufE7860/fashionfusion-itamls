@@ -53,6 +53,12 @@ export class AgentsController {
     return this.svc.setPcActive(id, !!dto.isActive);
   }
 
+  @Patch('pcs/:id/name')
+  @RequirePermissions(Permissions.AgentsManage)
+  renamePc(@Param('id') id: string, @Body() dto: { name: string }) {
+    return this.svc.renamePc(id, (dto.name ?? '').trim());
+  }
+
   // ---- Public: called by the installer/agent ----
   @Public()
   @Post('enroll')
