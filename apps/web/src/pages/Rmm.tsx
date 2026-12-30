@@ -1010,9 +1010,10 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
     const y = ((e.clientY - r.top)  / r.height) * screenRef.current.h;
     return { x: Math.round(x), y: Math.round(y) };
   }
-  // Touch coord → remote-screen coord. Same math as mouse but reads from the
-  // first (or specified) Touch object.
-  function touchToScreen(t: Touch) {
+  // Touch coord → remote-screen coord. Takes anything with clientX/clientY
+  // so React.Touch, DOM Touch, and synthetic { clientX, clientY } objects
+  // all work without TypeScript getting pedantic about exact Touch shape.
+  function touchToScreen(t: { clientX: number; clientY: number }) {
     const c = canvasRef.current;
     if (!c) return { x: 0, y: 0 };
     const r = c.getBoundingClientRect();
@@ -1157,7 +1158,7 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
               // Two-finger vertical drag = scroll wheel.
               if (e.touches.length === 2) return;
               // Single-finger drag = press-and-hold left button at origin.
-              const origin = touchToScreen({ clientX: start.x, clientY: start.y } as Touch);
+              const origin = touchToScreen({ clientX: start.x, clientY: start.y });
               sendInput({ kind: 'mouse_down', button: 'left', ...origin });
             }
             if (touchDraggingRef.current) {
