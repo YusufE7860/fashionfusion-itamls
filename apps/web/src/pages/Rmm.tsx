@@ -873,6 +873,15 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
   // actually changed - avoids a feedback loop where remote-sent text is
   // immediately bounced back as a CLIPBOARD_SET.
   const lastRemoteClipRef = useRef<string>('');
+  // Hidden input used to pop the mobile soft keyboard. Focusing an <input>
+  // is the ONLY cross-platform way to trigger iOS / Android keyboards;
+  // touch events on canvas alone never do. The input is positioned off-screen
+  // and its onInput / onKeyDown forward to sendInput.
+  const softKbInputRef = useRef<HTMLInputElement>(null);
+  // Touch tracking for tap / drag / 2-finger gesture detection.
+  const touchStartRef = useRef<{ x: number; y: number; t: number; fingers: number } | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const touchDraggingRef = useRef(false);
   const wsRef     = useRef<WebSocket | null>(null);
   const screenRef = useRef<{ w: number; h: number }>({ w: 1920, h: 1080 });
   const [stats, setStats] = useState({ connected: false, fps: 0, lastSeq: 0, lastBytes: 0 });
@@ -1001,6 +1010,16 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
     const y = ((e.clientY - r.top)  / r.height) * screenRef.current.h;
     return { x: Math.round(x), y: Math.round(y) };
   }
+  // Touch coord → remote-screen coord. Same math as mouse but reads from the
+  // first (or specified) Touch object.
+  function touchToScreen(t: Touch) {
+    const c = canvasRef.current;
+    if (!c) return { x: 0, y: 0 };
+    const r = c.getBoundingClientRect();
+    const x = ((t.clientX - r.left) / r.width)  * screenRef.current.w;
+    const y = ((t.clientY - r.top)  / r.height) * screenRef.current.h;
+    return { x: Math.round(x), y: Math.round(y) };
+  }
   function buttonName(b: number): 'left' | 'middle' | 'right' {
     return b === 0 ? 'left' : b === 1 ? 'middle' : 'right';
   }
@@ -1065,6 +1084,21 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
           >
             {blockLocal ? '🛇 User input blocked' : '🛇 Block user input'}
           </button>
+          {/* Soft keyboard button - mobile only shows it but no harm leaving
+              it on desktop. Focuses the hidden input which pops the OS
+              on-screen keyboard. */}
+          <button
+            className="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-700"
+            title="Show on-screen keyboard (mobile/tablet)"
+            onClick={() => {
+              const el = softKbInputRef.current;
+              if (!el) return;
+              el.focus({ preventScroll: true });
+              el.click();
+            }}
+          >
+            <Keyboard size={12}/>
+          </button>
         </div>
         <button
           className="btn-ghost text-slate-100 hover:text-white"
@@ -1084,16 +1118,118 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
         <canvas
           ref={canvasRef}
           tabIndex={0}
-          className="max-h-full max-w-full cursor-default outline-none"
+          className="max-h-full max-w-full cursor-default outline-none touch-none select-none"
           onMouseMove={(e) => { const p = canvasToScreen(e); sendInput({ kind: 'mouse_move', ...p }); }}
           onMouseDown={(e) => { e.preventDefault(); canvasRef.current?.focus(); const p = canvasToScreen(e); sendInput({ kind: 'mouse_down', button: buttonName(e.button), ...p }); }}
           onMouseUp={(e)   => { e.preventDefault(); const p = canvasToScreen(e); sendInput({ kind: 'mouse_up',   button: buttonName(e.button), ...p }); }}
           onContextMenu={(e) => e.preventDefault()}
           onWheel={(e) => { e.preventDefault(); sendInput({ kind: 'wheel', delta: -Math.sign(e.deltaY) * 120 }); }}
+          // --- Touch gestures for phones / tablets -------------------------
+          onTouchStart={(e) => {
+            e.preventDefault();
+            const t0 = e.touches[0];
+            const p = touchToScreen(t0);
+            touchStartRef.current = { x: t0.clientX, y: t0.clientY, t: Date.now(), fingers: e.touches.length };
+            touchDraggingRef.current = false;
+            // Always move the cursor to the touch point first so the next
+            // click/drag lands there.
+            sendInput({ kind: 'mouse_move', ...p });
+            // Long-press (500ms, no drag, single finger) = right-click.
+            if (e.touches.length === 1) {
+              longPressTimerRef.current = window.setTimeout(() => {
+                sendInput({ kind: 'mouse_down', button: 'right', ...p });
+                setTimeout(() => sendInput({ kind: 'mouse_up', button: 'right', ...p }), 50);
+                touchStartRef.current = null;
+              }, 500);
+            }
+          }}
+          onTouchMove={(e) => {
+            e.preventDefault();
+            const start = touchStartRef.current;
+            if (!start) return;
+            const t0 = e.touches[0];
+            const dx = t0.clientX - start.x;
+            const dy = t0.clientY - start.y;
+            // Threshold to distinguish tap from drag (10px).
+            if (!touchDraggingRef.current && Math.hypot(dx, dy) > 10) {
+              touchDraggingRef.current = true;
+              if (longPressTimerRef.current) { clearTimeout(longPressTimerRef.current); longPressTimerRef.current = null; }
+              // Two-finger vertical drag = scroll wheel.
+              if (e.touches.length === 2) return;
+              // Single-finger drag = press-and-hold left button at origin.
+              const origin = touchToScreen({ clientX: start.x, clientY: start.y } as Touch);
+              sendInput({ kind: 'mouse_down', button: 'left', ...origin });
+            }
+            if (touchDraggingRef.current) {
+              if (e.touches.length === 2) {
+                // Emit wheel ticks. 100px of movement ≈ 1 notch.
+                const notches = Math.round(dy / 40);
+                if (notches !== 0) {
+                  sendInput({ kind: 'wheel', delta: -notches * 120 });
+                  touchStartRef.current = { ...start, y: t0.clientY };
+                }
+              } else {
+                const p = touchToScreen(t0);
+                sendInput({ kind: 'mouse_move', ...p });
+              }
+            }
+          }}
+          onTouchEnd={(e) => {
+            e.preventDefault();
+            if (longPressTimerRef.current) { clearTimeout(longPressTimerRef.current); longPressTimerRef.current = null; }
+            const start = touchStartRef.current;
+            if (!start) return;
+            // If we were dragging, release the left button where the finger
+            // last was. If we tapped (quick, no drag), do a left click at
+            // the touch point. Two-finger tap = right click.
+            if (touchDraggingRef.current) {
+              const t = e.changedTouches[0];
+              const p = touchToScreen(t);
+              sendInput({ kind: 'mouse_up', button: 'left', ...p });
+            } else if (Date.now() - start.t < 400) {
+              const p = touchToScreen(e.changedTouches[0]);
+              if (start.fingers === 2) {
+                sendInput({ kind: 'mouse_down', button: 'right', ...p });
+                setTimeout(() => sendInput({ kind: 'mouse_up', button: 'right', ...p }), 50);
+              } else {
+                sendInput({ kind: 'mouse_down', button: 'left', ...p });
+                setTimeout(() => sendInput({ kind: 'mouse_up', button: 'left', ...p }), 50);
+              }
+            }
+            touchStartRef.current = null;
+            touchDraggingRef.current = false;
+          }}
+        />
+        {/* Hidden input that the soft-keyboard button focuses. onKeyDown /
+            onKeyUp fire normal keyboard events which the window-level
+            handler above already forwards. We also handle onBeforeInput as
+            a fallback for mobile autocorrect / IME that emits input events
+            without key events. */}
+        <input
+          ref={softKbInputRef}
+          type="text"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          className="pointer-events-none fixed -left-[9999px] top-0 h-1 w-1 opacity-0"
+          onInput={(e) => {
+            // Mobile IMEs / autocorrect sometimes fire input events with the
+            // whole composed string instead of per-key events. Translate each
+            // character to a key_down + key_up pair with its VK.
+            const v = (e.currentTarget.value ?? '');
+            (e.currentTarget as HTMLInputElement).value = '';
+            for (const ch of v) {
+              const code = ch.toUpperCase().charCodeAt(0);
+              sendInput({ kind: 'key_down', vk: code });
+              sendInput({ kind: 'key_up',   vk: code });
+            }
+          }}
         />
       </div>
       <footer className="border-t border-slate-700 bg-slate-800 px-4 py-2 text-[11px] text-slate-400">
-        Keyboard input is sent to the remote PC while this window is focused. Click the canvas to start.
+        <span className="hidden sm:inline">Keyboard input is sent to the remote PC while this window is focused. Click the canvas to start.</span>
+        <span className="inline sm:hidden">Tap = click · long-press / two-finger tap = right-click · drag = move · two-finger vertical drag = scroll · ⌨ for keyboard</span>
       </footer>
     </div>
   );
