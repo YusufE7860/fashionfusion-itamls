@@ -29,6 +29,7 @@ import { Reminders } from './pages/Reminders';
 import { Regions } from './pages/Regions';
 import { AreaManagers } from './pages/AreaManagers';
 import { Rmm } from './pages/Rmm';
+import { LiveConnectWindow } from './pages/LiveConnectWindow';
 import { SignageDevices } from './pages/SignageDevices';
 import { SignageVideos } from './pages/SignageVideos';
 import { SignagePlaylists } from './pages/SignagePlaylists';
@@ -113,6 +114,18 @@ export function App() {
 
       {/* Store portal - separate tree, no admin Layout, role-gated. */}
       <Route path="/portal/*" element={<PortalGuard><PortalRoot /></PortalGuard>} />
+
+      {/* Live Connect pops out in its own borderless window via window.open,
+          sibling to the admin Layout so it has no nav chrome, side bar or
+          header - just the remote-desktop surface edge-to-edge. */}
+      <Route
+        path="/live-connect/:pcId"
+        element={
+          <Protected>
+            <LiveConnectWindow />
+          </Protected>
+        }
+      />
 
       <Route
         path="/"

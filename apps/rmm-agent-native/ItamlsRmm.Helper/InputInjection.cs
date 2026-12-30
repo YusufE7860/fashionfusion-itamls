@@ -104,18 +104,22 @@ public static class InputInjection
 
     private static void SendKey(ushort vk, bool down)
     {
-        ushort scan = (ushort)MapVirtualKey(vk, 0 /* MAPVK_VK_TO_VSC */);
-        bool extended = IsExtendedKey(vk);
-
-        uint flags = KEYEVENTF_SCANCODE;
-        if (!down)   flags |= KEYEVENTF_KEYUP;
-        if (extended) flags |= KEYEVENTF_EXTENDEDKEY;
+        // Send via virtual-key only. Setting wVk alone (no KEYEVENTF_SCANCODE
+        // flag) lets Windows synthesize the correct scan code, which is more
+        // reliable than MapVirtualKey - MapVirtualKey can return 0 for some
+        // layouts or non-US keyboards, and once KEYEVENTF_SCANCODE is set
+        // SendInput IGNORES wVk entirely, so a 0 scan code = silent no-op.
+        // We still set the extended-key flag for arrows / nav / numpad-enter
+        // because Windows needs to route them to the right key event.
+        uint flags = 0;
+        if (!down)                  flags |= KEYEVENTF_KEYUP;
+        if (IsExtendedKey(vk))      flags |= KEYEVENTF_EXTENDEDKEY;
 
         var input = new INPUT { type = INPUT_KEYBOARD };
         input.U.ki = new KEYBDINPUT {
-            wVk      = vk,
-            wScan    = scan,
-            dwFlags  = flags,
+            wVk     = vk,
+            wScan   = (ushort)MapVirtualKey(vk, 0 /* MAPVK_VK_TO_VSC */),
+            dwFlags = flags,
         };
         SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
     }

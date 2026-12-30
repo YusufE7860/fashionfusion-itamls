@@ -5,7 +5,14 @@
          host needs a console subsystem to extract correctly in that path.
          CREATE_NO_WINDOW in the service spawn still suppresses any console
          window from flashing in production. -->
-    <OutputType>Exe</OutputType>
+    <!-- WinExe = no console window pops up when Task Scheduler runs this.
+         Previously we used Exe because WinExe + single-file + CreateProcessAsUser
+         was unreliable, but we've since dropped both single-file publishing
+         AND the CreateProcessAsUser spawn path (Task Scheduler broker now),
+         so WinExe is the correct subsystem. Console.WriteLine still "works"
+         (writes to NUL silently), our diagnostic logging goes to the
+         ProgramData log file anyway. -->
+    <OutputType>WinExe</OutputType>
     <!-- Deliberately plain net8.0, NOT net8.0-windows. The -windows TFM
          bundles the entire Microsoft.WindowsDesktop.App runtime (WPF +
          WinForms, incl. wpfgfx_cor3.dll and PresentationNative_cor3.dll)

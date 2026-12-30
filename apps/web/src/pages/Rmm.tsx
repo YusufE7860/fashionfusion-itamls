@@ -81,7 +81,21 @@ export function Rmm() {
   const [nav, setNav]           = useState<NavKey>({ group: 'ALL' });
   const [showScripts, setShowScripts] = useState(false);
   const [showContextMenu, setShowContextMenu] = useState<{ x: number; y: number; pcId: string } | null>(null);
-  const [showRemoteFor, setShowRemoteFor] = useState<string | null>(null);
+  // Open Live Connect in a dedicated pop-out browser window (like VSA's
+  // remote control). Each PC gets a named window so clicking Live Connect
+  // on the SAME PC a second time focuses the existing window instead of
+  // opening a duplicate. Users can drag it to another monitor + keep the
+  // RMM list open simultaneously.
+  const openLiveConnect = (pcId: string) => {
+    const w = 1400, h = 900;
+    const left = Math.max(0, (window.screen.availWidth  - w) / 2);
+    const top  = Math.max(0, (window.screen.availHeight - h) / 2);
+    const name = `rmm-live-${pcId}`;
+    const features = `popup=yes,width=${w},height=${h},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no`;
+    const wnd = window.open(`/live-connect/${pcId}`, name, features);
+    if (wnd) wnd.focus();
+    else window.alert('Browser blocked the pop-up. Allow pop-ups from this site to open Live Connect.');
+  };
 
   // Close context menu on outside click.
   useEffect(() => {
@@ -263,7 +277,7 @@ export function Rmm() {
           ) : selected ? (
             <PcDetail agentPcId={selected}
               onOpenScripts={() => setShowScripts(true)}
-              onRemote={() => setShowRemoteFor(selected)}/>
+              onRemote={() => openLiveConnect(selected!)}/>
           ) : (
             <div className="card p-6 text-center text-xs text-ink-300">
               Pick a machine on the left — or tick some to run a procedure across many.
@@ -282,13 +296,12 @@ export function Rmm() {
       {showContextMenu && (
         <ContextMenu pos={showContextMenu}
           onClose={() => setShowContextMenu(null)}
-          onRemote={() => { setShowRemoteFor(showContextMenu.pcId); setShowContextMenu(null); }}
+          onRemote={() => { openLiveConnect(showContextMenu.pcId); setShowContextMenu(null); }}
           onScripts={() => { setSelected(showContextMenu.pcId); setShowScripts(true); setShowContextMenu(null); }}/>
       )}
 
-      {showRemoteFor && (
-        <RemoteDesktop agentPcId={showRemoteFor} onClose={() => setShowRemoteFor(null)}/>
-      )}
+      {/* Live Connect is now a pop-out window via openLiveConnect() -
+          no inline modal. See /live-connect/:pcId route in App.tsx. */}
     </>
   );
 }
@@ -827,7 +840,7 @@ function ScriptEditor({ initial, onCancel, onSaved }: {
 // =========================================================================
 //  Live Remote Desktop modal (unchanged behaviour)
 // =========================================================================
-function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClose: () => void }) {
+export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClose: () => void }) {
   const token  = useAuth((s) => s.token);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wsRef     = useRef<WebSocket | null>(null);
