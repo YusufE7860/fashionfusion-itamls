@@ -1128,19 +1128,25 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-slate-900 text-white">
-      <header className="flex items-center justify-between border-b border-slate-700 bg-slate-800 px-4 py-2 text-xs">
-        <div className="flex items-center gap-3">
-          <span className={`inline-block h-2 w-2 rounded-full ${stats.connected ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-          <span>{stats.connected ? 'Live Connect — connected' : 'Connecting…'}</span>
-          <span className="text-slate-400">{stats.fps} fps · {Math.round(stats.lastBytes / 1024)} KB · seq {stats.lastSeq}</span>
-          <span className="text-slate-400">· {screenRef.current.w}×{screenRef.current.h}</span>
+      <header className="flex items-center justify-between gap-3 border-b border-slate-700 bg-slate-800 px-4 py-2 text-xs">
+        {/* Status chunk - fixed-width columns with tabular numerals so the
+            toolbar to the right doesn't shift every time fps or byte counts
+            change. The LED, label, and each metric get their own slot. */}
+        <div className="flex min-w-[300px] shrink-0 items-center gap-3 tabular-nums">
+          <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${stats.connected ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+          <span className="min-w-[160px]">{stats.connected ? 'Live Connect — connected' : 'Connecting…'}</span>
+          <span className="w-[42px] text-right text-slate-400">{stats.fps} fps</span>
+          <span className="w-[60px] text-right text-slate-400">{Math.round(stats.lastBytes / 1024)} KB</span>
+          <span className="w-[80px] text-right text-slate-400">seq {stats.lastSeq}</span>
+          <span className="w-[80px] text-right text-slate-400">{screenRef.current.w}×{screenRef.current.h}</span>
         </div>
         {/* Special-key toolbar: these keys / combos can't be forwarded via
             the browser's normal keyboard events because the local OS
             intercepts them (Windows key opens YOUR start menu, Alt+Tab
             switches YOUR apps, etc.). Each button here sends the raw VK
-            codes down the pipe so the remote PC acts on them instead. */}
-        <div className="flex items-center gap-1">
+            codes down the pipe so the remote PC acts on them instead.
+            shrink-0 keeps the row from compressing on narrow windows. */}
+        <div className="flex shrink-0 items-center gap-1">
           <button className="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-700" title="Send Windows key (open Start menu on remote PC)"
             onClick={() => { sendInput({ kind: 'key_down', vk: 91 }); setTimeout(() => sendInput({ kind: 'key_up', vk: 91 }), 50); }}>
             ⊞ Win
@@ -1226,7 +1232,7 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
           </button>
         </div>
         <button
-          className="btn-ghost text-slate-100 hover:text-white"
+          className="flex shrink-0 items-center gap-1 rounded border border-amber-500 bg-amber-500/20 px-3 py-1 font-medium text-amber-100 hover:bg-amber-500/30"
           onClick={() => {
             // Safety: always release the local-input block on exit so we
             // don't leave the store PC with its keyboard + mouse frozen.
