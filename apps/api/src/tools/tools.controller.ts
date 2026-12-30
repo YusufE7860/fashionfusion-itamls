@@ -80,6 +80,56 @@ export class ToolsController {
     fs.createReadStream(file).pipe(res);
   }
 
+  /**
+   * Native RMM agent zip. Expected at apps/api/public/rmm/ on the host
+   * (uploaded by `apps/rmm-agent-native/build.ps1`). Served under the
+   * /api/v1/tools/ prefix so Install-ITAMLSAgent.ps1's step 4 can fetch
+   * it with the same base URL it uses for everything else.
+   */
+  @Public()
+  @Get('itamls-rmm-native.zip')
+  serveRmmZip(@Res() res: Response) {
+    const candidates = [
+      path.resolve(process.cwd(), 'apps/api/public/rmm/itamls-rmm-native.zip'),
+      path.resolve(process.cwd(), '..', '..', 'apps/api/public/rmm/itamls-rmm-native.zip'),
+      path.resolve('/app/apps/api/public/rmm/itamls-rmm-native.zip'),
+      path.resolve('/repo/apps/api/public/rmm/itamls-rmm-native.zip'),
+    ];
+    const file = candidates.find((c) => fs.existsSync(c));
+    if (!file) throw new NotFoundException(
+      'itamls-rmm-native.zip not found. Run apps/rmm-agent-native/build.ps1 and upload to apps/api/public/rmm/.',
+    );
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', 'attachment; filename="itamls-rmm-native.zip"');
+    fs.createReadStream(file).pipe(res);
+  }
+
+  /** Redirect helper for the one-liner retry hint: iex (irm $Api/tools/install-rmm-native.ps1) */
+  @Public()
+  @Get('install-rmm-native.ps1')
+  serveRmmOneLiner(@Res() res: Response) {
+    const script = `#Requires -RunAsAdministrator
+$zip = "$env:TEMP\\itamls-rmm-native.zip"
+$dir = "$env:TEMP\\itamls-rmm-native"
+$api = $env:ITAMLS_API_BASE
+if (-not $api) {
+  if (Test-Path 'C:\\ProgramData\\ITAMLS\\agent.json') {
+    $cfg = Get-Content 'C:\\ProgramData\\ITAMLS\\agent.json' | ConvertFrom-Json
+    $api = $cfg.apiBase
+  }
+}
+if (-not $api) { throw 'Cannot determine API base - set ITAMLS_API_BASE env var or enrol the PC first.' }
+Invoke-WebRequest "$api/tools/itamls-rmm-native.zip" -OutFile $zip -UseBasicParsing
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+Expand-Archive $zip -DestinationPath $dir -Force
+. "$dir\\Install-ItamlsRmmNative.ps1"
+Install-ItamlsRmmNative -Source $dir
+`;
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', 'inline; filename="install-rmm-native.ps1"');
+    res.send(script);
+  }
+
   /** The real installer (defines Install-ITAMLSAgent function). */
   @Public()
   @Get('install-itamlsagent.ps1')
