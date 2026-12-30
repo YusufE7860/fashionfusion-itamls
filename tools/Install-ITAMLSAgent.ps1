@@ -49,6 +49,20 @@ function Install-ITAMLSAgent {
     )
 
     $ErrorActionPreference = 'Stop'
+
+    # Loosen ExecutionPolicy for this process only — enough to dot-source
+    # the RMM installer and run the inventory script on the first push.
+    # Scheduled tasks already pass -ExecutionPolicy Bypass explicitly, so
+    # this doesn't persist beyond the enrol run.
+    try { Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force -ErrorAction Stop } catch { }
+
+    # Unblock any downloaded ps1 files — Windows adds a Zone.Identifier ADS
+    # to files Invoke-WebRequest'd from the internet, which also trips the
+    # execution policy even if the policy is Bypass.
+    function Unblock-DownloadedScript([string]$Path) {
+        try { Unblock-File -LiteralPath $Path -ErrorAction SilentlyContinue } catch { }
+    }
+
     function LogS($m, $lvl='INFO') {
         $t = (Get-Date).ToString('HH:mm:ss')
         $color = switch ($lvl) {
@@ -140,6 +154,9 @@ function Install-ITAMLSAgent {
         try {
             LogS "GET $url"
             Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing -TimeoutSec 60
+            # Strip Mark-of-the-Web so the downloaded .ps1 runs without
+            # tripping the execution policy on first push.
+            Unblock-DownloadedScript $dest
             LogS "Saved to $dest" 'OK'
         } catch {
             LogS "Could not download $script from $url : $($_.Exception.Message)" 'WARN'
@@ -193,6 +210,13 @@ function Install-ITAMLSAgent {
 
         if (Test-Path $rmmDist) { Remove-Item -Recurse -Force $rmmDist }
         Expand-Archive -Path $rmmZip -DestinationPath $rmmDist -Force
+
+        # Strip Mark-of-the-Web from everything we extracted. The zip was
+        # downloaded from the internet so Expand-Archive stamps every file
+        # with Zone.Identifier=3 which blocks script execution even with
+        # Bypass policy. Unblock recursively.
+        Get-ChildItem -Path $rmmDist -Recurse -Include *.ps1,*.psm1,*.dll,*.exe -ErrorAction SilentlyContinue |
+            ForEach-Object { Unblock-File -LiteralPath $_.FullName -ErrorAction SilentlyContinue }
 
         LogS "Installing ItamlsRmm Windows service"
         . "$rmmDist\Install-ItamlsRmmNative.ps1"
