@@ -68,6 +68,11 @@ public sealed class DxgiCapture : IScreenCapture
         if (mons.Count == 0) throw new InvalidOperationException("no outputs");
     }
 
+    /// Set by Capture() when Acquire returns null, so callers can see the
+    /// reason (timeout = normal, anything else = failure that should prompt
+    /// a fallback to GDI).
+    public string? LastAcquireError { get; private set; }
+
     public CaptureFrame? Capture(int monitorIndex, int quality, double scale)
     {
         if (!_per.TryGetValue(monitorIndex, out var pm)) {
@@ -75,7 +80,11 @@ public sealed class DxgiCapture : IScreenCapture
             if (!_per.TryGetValue(0, out pm)) return null;
         }
         var bgra = pm.Acquire();
-        if (bgra is null) return null;    // no new frame
+        if (bgra is null) {
+            LastAcquireError = pm.LastError;
+            return null;
+        }
+        LastAcquireError = null;
 
         // Convert the BGRA byte[] to a Bitmap for JPEG encoding + optional
         // scaling. DXGI delivers premultiplied alpha with BGRA order —
@@ -132,18 +141,24 @@ public sealed class DxgiCapture : IScreenCapture
             _h = d.DesktopCoordinates.Bottom - d.DesktopCoordinates.Top;
         }
 
+        public string? LastError { get; private set; }
+
         /// <summary>Grab one frame. Null = nothing new in the pipe.</summary>
         public byte[]? Acquire()
         {
             try {
                 _dup ??= _output.DuplicateOutput(_device);
-            } catch { return null; }
+            } catch (Exception ex) {
+                LastError = $"DuplicateOutput failed: {ex.GetType().Name}: {ex.Message}";
+                return null;
+            }
 
             try {
                 var hr = _dup.AcquireNextFrame(50, out var _info, out var resource);
                 if (hr.Failure) {
                     // Common path when the desktop isn't changing.
-                    if (hr.Code == unchecked((int)0x887A0027)) return null; // DXGI_ERROR_WAIT_TIMEOUT
+                    if (hr.Code == unchecked((int)0x887A0027)) { LastError = "timeout"; return null; }
+                    LastError = $"AcquireNextFrame hr=0x{hr.Code:X8}";
                     // Access lost — recreate on next call.
                     _dup?.Dispose(); _dup = null;
                     return null;
@@ -168,11 +183,14 @@ public sealed class DxgiCapture : IScreenCapture
                     _dup.ReleaseFrame();
                     return bytes;
                 }
-            } catch {
+            } catch (Exception ex) {
+                LastError = $"Acquire inner: {ex.GetType().Name}: {ex.Message}";
                 _dup?.Dispose(); _dup = null;
                 return null;
             }
         }
+
+        public string Name => "DXGI";
 
         private void EnsureStaging()
         {

@@ -19,6 +19,7 @@ public sealed class HelperLoop
     private int  _frameIntervalMs = 100;
     private int  _monitorIndex = 0;
     private DateTime _lastFrame = DateTime.MinValue;
+    private int _consecutiveNulls;
     private string? _lastClipboard;
     private IScreenCapture? _capture;
     private LoopbackAudio? _audio;
@@ -113,16 +114,20 @@ public sealed class HelperLoop
 
             switch (kind) {
                 case "VIEW_START":
+                    LogLine($"VIEW_START received payload={payload}");
                     if (!TryEnsureCapture()) {
+                        LogLine("TryEnsureCapture returned false - capture init failed");
                         await Result(id, "FAILED", -1, "", "capture init failed - see helper_error");
                         break;
                     }
+                    LogLine($"capture ready - backend={_capture!.Name} monitors={_capture.Monitors.Count}");
                     _streaming       = true;
                     _frameSeq        = 0;
                     _quality         = payload.TryGetProperty("quality", out var q) ? q.GetInt32() : 55;
                     _scale           = payload.TryGetProperty("scale",   out var s) ? s.GetDouble() : 1.0;
                     _frameIntervalMs = payload.TryGetProperty("fps",     out var f) ? (int)(1000 / Math.Max(1, f.GetDouble())) : 100;
                     _monitorIndex    = payload.TryGetProperty("monitor", out var mi) ? mi.GetInt32() : 0;
+                    LogLine($"streaming on: q={_quality} s={_scale} fps_interval_ms={_frameIntervalMs} mon={_monitorIndex}");
                     await Result(id, "DONE", 0, $"view start q={_quality} s={_scale} mon={_monitorIndex}", "");
                     break;
                 case "VIEW_STOP":
@@ -206,6 +211,7 @@ public sealed class HelperLoop
                     var fr = _capture.Capture(_monitorIndex, _quality, _scale);
                     if (fr is not null) {
                         _frameSeq++;
+                        _consecutiveNulls = 0;
                         await SendAsync(new {
                             type    = "view_frame",
                             seq     = _frameSeq,
@@ -216,11 +222,53 @@ public sealed class HelperLoop
                             secure  = _secureDesktopMode,
                         });
                         _lastFrame = DateTime.UtcNow;
+                        if (_frameSeq == 1 || _frameSeq % 10 == 0)
+                            LogLine($"streaming: frame #{_frameSeq} {fr.NativeWidth}x{fr.NativeHeight} {fr.JpegBytes.Length}B");
+                    } else {
+                        _consecutiveNulls++;
+                        // Once per second at most - don't spam the log 60x/sec.
+                        if (_consecutiveNulls == 1 || _consecutiveNulls % 60 == 0) {
+                            string? reason = (_capture as DxgiCapture)?.LastAcquireError;
+                            LogLine($"capture returned null (consecutive={_consecutiveNulls}) reason={reason ?? "n/a"}");
+                        }
+                        // After 100 consecutive nulls (~1 second) that are NOT
+                        // just timeouts, give up on DXGI and switch to GDI.
+                        if (_consecutiveNulls >= 100 && _capture is DxgiCapture dxgi
+                                && dxgi.LastAcquireError is not null && dxgi.LastAcquireError != "timeout") {
+                            LogLine($"DXGI failing persistently ({dxgi.LastAcquireError}) - falling back to GDI");
+                            try { _capture.Dispose(); } catch { }
+                            try {
+                                _capture = new GdiCapture();
+                                LogLine($"fallback capture ready - backend=GDI monitors={_capture.Monitors.Count}");
+                                _ = SendAsync(new {
+                                    type        = "monitor_list",
+                                    captureName = _capture.Name,
+                                    monitors    = _capture.Monitors.Select(m => new { m.Index, m.Name, m.Width, m.Height, m.Primary }),
+                                });
+                                _consecutiveNulls = 0;
+                            } catch (Exception ge) {
+                                LogLine($"GDI fallback failed: {ge.Message}");
+                                _capture = null;
+                            }
+                        }
                     }
                 }
-            } catch { /* swallow — one bad frame shouldn't stop the stream */ }
+            } catch (Exception ex) {
+                // ONE bad frame shouldn't stop the stream, but tell us about it.
+                LogLine($"frame-loop error: {ex.GetType().Name}: {ex.Message}");
+            }
             await Task.Delay(10, ct);
         }
+    }
+
+    // Helper: write a one-line diagnostic entry to rmm-helper.log. Visible
+    // via `Get-Content C:\ProgramData\ITAMLS\logs\rmm-helper.log -Wait -Tail 0`
+    private void LogLine(string s)
+    {
+        try {
+            var entry = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] pid={Environment.ProcessId} pipe={_pipeName} {s}{Environment.NewLine}";
+            File.AppendAllText(@"C:\ProgramData\ITAMLS\logs\rmm-helper.log", entry);
+        } catch { }
     }
 
     private async Task ClipboardLoopAsync(CancellationToken ct)
