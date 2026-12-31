@@ -182,6 +182,23 @@ public sealed class HelperLoop
                         await Result(id, "DONE", 0, "clipboard set", "");
                     } catch (Exception e) { await Result(id, "FAILED", -1, "", e.Message); }
                     break;
+                case "VIEWER_CONNECTED": {
+                    // Pop a consent notification on the physical user's screen so
+                    // they know a technician is now viewing. Non-blocking (runs on
+                    // a worker thread + auto-dismisses in 15s) so the user can keep
+                    // working. POPIA/GDPR compliance - a user must be told when
+                    // they're being watched.
+                    var techOn = payload.TryGetProperty("tech", out var tpOn) ? tpOn.GetString() : "A technician";
+                    ConsentNotifier.ShowConnected(techOn ?? "A technician");
+                    await Result(id, "DONE", 0, "notified user", "");
+                    break;
+                }
+                case "VIEWER_DISCONNECTED": {
+                    var techOff = payload.TryGetProperty("tech", out var tpOff) ? tpOff.GetString() : "The technician";
+                    ConsentNotifier.ShowDisconnected(techOff ?? "The technician");
+                    await Result(id, "DONE", 0, "notified user", "");
+                    break;
+                }
                 case "FILE_PULL": {
                     // Tech wants to download a file from the remote PC.
                     // Payload: { path: "C:\\Users\\USER\\Desktop\\log.txt" }

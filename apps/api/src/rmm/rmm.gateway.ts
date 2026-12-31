@@ -87,8 +87,24 @@ export class RmmGateway implements OnModuleInit {
     });
 
     // Browser viewer bridge: subscribe to agent events, forward input back.
-    viewerWss.on('connection', (ws: any, _req, ctx: { pcId: string; user: any }) => {
+    viewerWss.on('connection', async (ws: any, _req, ctx: { pcId: string; user: any }) => {
       this.logger.log(`RMM viewer opened by ${ctx.user?.sub} for pc ${ctx.pcId}`);
+
+      // Resolve tech's full name/email for the on-remote notification. The
+      // JWT only has { sub }; look up the display name from the users table
+      // so the physical user sees "Yusuf Essack connected" instead of a
+      // cuid. Best-effort: fall back to sub if the lookup fails.
+      let techName: string = ctx.user?.sub ?? 'A technician';
+      try {
+        if (ctx.user?.sub) {
+          const u = await this.prisma.user.findUnique({
+            where: { id: ctx.user.sub },
+            select: { name: true, email: true },
+          });
+          if (u) techName = u.name || u.email || techName;
+        }
+      } catch { /* ignore */ }
+
       // Fan agent events (view_frame, metrics, cmd_result, …) to this socket.
       const unsubscribe = this.on(ctx.pcId, (evt) => {
         try { ws.send(JSON.stringify(evt)); } catch { /* ignore */ }
@@ -100,6 +116,17 @@ export class RmmGateway implements OnModuleInit {
         kind: 'VIEW_START',
         payload: { fps: 10, quality: 55, scale: 1.0 },
       });
+      // Consent notification: tell the helper to pop a message on the
+      // physical user's screen saying who is now viewing. Required for
+      // POPIA/GDPR compliance — a user must know when their screen is
+      // being watched. Helper handles VIEWER_CONNECTED by showing a
+      // non-blocking MessageBoxTimeout.
+      this.sendToAgent(ctx.pcId, {
+        type: 'cmd',
+        id: `viewer-conn-${Date.now()}`,
+        kind: 'VIEWER_CONNECTED',
+        payload: { tech: techName, at: new Date().toISOString() },
+      });
 
       ws.on('message', (buf: Buffer) => {
         let m: any; try { m = JSON.parse(buf.toString()); } catch { return; }
@@ -110,10 +137,14 @@ export class RmmGateway implements OnModuleInit {
       ws.on('close', () => {
         unsubscribe();
         // Tell the agent to stop encoding frames — no listeners left.
-        // (If a second viewer were also attached we'd leave it running;
-        // in practice one tech per PC at a time is the normal case.)
         this.sendToAgent(ctx.pcId, {
           type: 'cmd', id: `view-stop-${Date.now()}`, kind: 'VIEW_STOP', payload: {},
+        });
+        // Mirror of VIEWER_CONNECTED — tells the helper to clear any
+        // "someone is watching" indicator and optionally log the duration.
+        this.sendToAgent(ctx.pcId, {
+          type: 'cmd', id: `viewer-disc-${Date.now()}`, kind: 'VIEWER_DISCONNECTED',
+          payload: { tech: techName, at: new Date().toISOString() },
         });
         this.logger.log(`RMM viewer closed for pc ${ctx.pcId}`);
       });

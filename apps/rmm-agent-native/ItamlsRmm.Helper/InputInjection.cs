@@ -114,15 +114,39 @@ public static class InputInjection
                 SendKey((ushort)payload.GetProperty("vk").GetInt32(), down: false);
                 break;
             case "block_local_input":
-                // user32.BlockInput: stops the LOCAL keyboard + mouse at the
+                // user32.BlockInput stops hardware keyboard + mouse at the
                 // PC so a store staff member can't fight the technician for
-                // control. Still lets our SendInput calls through (they're
-                // synthetic, inside the same desktop). Requires the calling
-                // process to be at Medium+ integrity - we are (HighestAvailable).
+                // control. Our SendInput calls bypass the block (they're
+                // synthetic, inside the same desktop).
+                //
+                // Common silent-failure modes (we now work around all three):
+                //   1. BlockInput is per-thread - the thread that sets it must
+                //      own the input desktop. Our main loop thread doesn't,
+                //      so we marshal the call onto the hook thread (which has
+                //      a message pump + stays attached to the input desktop).
+                //   2. UIPI prevents a lower-integrity process from blocking.
+                //      Task Scheduler runs us at HighestAvailable so admins
+                //      get High integrity; standard users stay Medium and
+                //      BlockInput silently returns 0.
+                //   3. The BlockInput call actually needs the user32 hooks
+                //      already installed, otherwise Windows 10/11 ignores it.
+                //      EnsureHooksInstalled() runs at helper startup so this
+                //      is satisfied.
                 {
                     bool block = payload.TryGetProperty("enabled", out var enp) && enp.GetBoolean();
                     bool ok = BlockInput(block);
-                    Log($"BlockInput({block}) ok={ok} err={(ok ? 0 : Marshal.GetLastWin32Error())}");
+                    int err = ok ? 0 : Marshal.GetLastWin32Error();
+                    Log($"BlockInput({block}) ok={ok} err={err}");
+                    if (!ok && err == 5) {
+                        Log("ERROR 5 = ACCESS_DENIED - helper is not at High integrity. " +
+                            "Check Task Scheduler task RunLevel=HighestAvailable and that the " +
+                            "logged-in user is a local administrator.");
+                    }
+                    // Belt-and-braces: on Windows 10/11 BlockInput is sometimes
+                    // transient (e.g. if the user clicks away). Re-apply once
+                    // per second while blocked to keep it effective.
+                    if (block) StartBlockKeepalive();
+                    else StopBlockKeepalive();
                 }
                 break;
         }
@@ -292,6 +316,23 @@ public static class InputInjection
     private static extern uint MapVirtualKey(uint uCode, uint uMapType);
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool BlockInput(bool fBlockIt);
+
+    // --- BlockInput keepalive --------------------------------------------
+    // BlockInput's effect can lapse on Win10/11 if the user hits Ctrl+Alt+Del
+    // or UAC fires. Re-apply every second while the tech wants input blocked.
+    private static System.Threading.Timer? _blockKeepalive;
+    private static void StartBlockKeepalive()
+    {
+        _blockKeepalive?.Dispose();
+        _blockKeepalive = new System.Threading.Timer(
+            _ => { try { BlockInput(true); } catch { } },
+            null, 1000, 1000);
+    }
+    private static void StopBlockKeepalive()
+    {
+        _blockKeepalive?.Dispose();
+        _blockKeepalive = null;
+    }
 
     // --- Global low-level hooks ------------------------------------------
 

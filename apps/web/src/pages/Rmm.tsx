@@ -92,11 +92,13 @@ export function Rmm() {
   // RMM list open simultaneously. When the app is installed as a PWA, the
   // pop-out opens in its own standalone window frame (no browser tabs).
   const openLiveConnect = (pcId: string) => {
-    const w = 1400, h = 900;
-    const left = Math.max(0, (window.screen.availWidth  - w) / 2);
-    const top  = Math.max(0, (window.screen.availHeight - h) / 2);
+    // Open full-size on the tech's screen - matches VSA / SplashTop
+    // behaviour where the remote-control window takes over an entire
+    // monitor. Tech can resize or move to another display from there.
+    const w = window.screen.availWidth;
+    const h = window.screen.availHeight;
     const name = `rmm-live-${pcId}`;
-    const features = `popup=yes,width=${w},height=${h},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no`;
+    const features = `popup=yes,width=${w},height=${h},left=0,top=0,menubar=no,toolbar=no,location=no,status=no`;
     const wnd = window.open(`/live-connect/${pcId}`, name, features);
     if (wnd) wnd.focus();
     else window.alert('Browser blocked the pop-up. Allow pop-ups from this site to open Live Connect.');

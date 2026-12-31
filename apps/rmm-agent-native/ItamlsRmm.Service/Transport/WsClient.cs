@@ -94,7 +94,8 @@ public sealed class WsClient : IDisposable
                 // helper. Service-level commands (RESTART, ping) handled inline.
                 if (kind is "VIEW_START" or "VIEW_STOP" or "SCREENSHOT"
                         or "FILE_PULL" or "FILE_PUSH" or "CLIPBOARD_SET"
-                        or "SHELL" or "SCRIPT") {
+                        or "SHELL" or "SCRIPT"
+                        or "VIEWER_CONNECTED" or "VIEWER_DISCONNECTED") {
                     var target = _sessions.ActiveSessions().FirstOrDefault();
                     if (target == 0) {
                         await ReplyResult(id, "FAILED", -1, "", "no active user session", ct);
