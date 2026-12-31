@@ -23,11 +23,21 @@ pick_env_file() {
     fi
   done
 }
+# IMPORTANT: -p itamls fixes the compose project name regardless of cwd.
+# Without it, docker compose derives the project name from the current
+# directory - inside the updater container that's /repo, so it builds a
+# new "repo_default" network. The existing stack (postgres/redis/minio
+# /caddy) was created with cwd /opt/itamls so its network is
+# "itamls_default". Recreated api/web containers end up on repo_default
+# and can't resolve "postgres" - the whole site 502s. Pinning -p itamls
+# keeps everything on the original network.
+PROJECT="itamls"
+
 ENV_FILE="$(pick_env_file)"
 if [ -n "$ENV_FILE" ]; then
-  COMPOSE="docker compose --env-file $ENV_FILE -f docker-compose.prod.yml"
+  COMPOSE="docker compose -p $PROJECT --env-file $ENV_FILE -f docker-compose.prod.yml"
 else
-  COMPOSE="docker compose -f docker-compose.prod.yml"
+  COMPOSE="docker compose -p $PROJECT -f docker-compose.prod.yml"
 fi
 LOG="/repo/.update.log"
 
@@ -96,7 +106,13 @@ for name in itamls_api itamls_web; do
 done
 
 log "Recreating containers"
-if ! run $COMPOSE up -d --force-recreate --no-deps api web; then
+# IMPORTANT: no --no-deps. With it, docker compose creates the new api/web
+# containers on a brand-new network because it doesn't know what the existing
+# postgres/redis/minio are attached to. Result: api can't resolve "postgres"
+# and the whole stack 502s. Full compose up (no flags) is idempotent for
+# containers that didn't change (postgres/redis/minio/caddy stay running)
+# and attaches the recreated ones to the correct network.
+if ! run $COMPOSE up -d; then
   log "UP FAILED — aborting update"; exit 1
 fi
 
