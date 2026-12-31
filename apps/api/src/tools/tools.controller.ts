@@ -112,10 +112,7 @@ export class ToolsController {
   @Public()
   @Get('install-rmm-native.ps1')
   serveRmmOneLiner(@Res() res: Response) {
-    const script = `# Runtime elevation check - iex-safe (hash-requires directives
-# would trip up PowerShell when this script is piped through iex,
-# so we check with Get-Current + WindowsPrincipal instead).
-$admin = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+    const script = `$admin = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Please re-run this from an ELEVATED PowerShell window (Run as Administrator).'
 }
