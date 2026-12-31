@@ -144,9 +144,14 @@ Get-ChildItem -Path $dir -Recurse -Include *.ps1,*.psm1,*.dll,*.exe -ErrorAction
 . "$dir\\Install-ItamlsRmmNative.ps1"
 Install-ItamlsRmmNative -Source $dir
 `;
+    // NO UTF-8 BOM - this bootstrap is consumed via `iex (irm ...)`, and
+    // Invoke-RestMethod doesn't strip the BOM before passing the string to
+    // iex. The invisible BOM character then becomes the first char of
+    // line 1, shifting column counts and breaking the parser. Script is
+    // pure ASCII anyway so no encoding risk.
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Content-Disposition', 'inline; filename="install-rmm-native.ps1"');
-    res.send("\uFEFF" + script);
+    res.send(script);
   }
 
   /** The real installer (defines Install-ITAMLSAgent function). */
@@ -202,43 +207,14 @@ Install-ItamlsRmmNative -Source $dir
    *
    *  Prereq: Install-ITAMLSAgent has already enrolled the PC so
    *  agent.json exists. */
-  @Public()
-  @Get('install-rmm-native.ps1')
-  serveRmmNativeInstaller(@Res() res: Response) {
-    const apiBase = (process.env.PUBLIC_API_URL ?? 'https://it.ffgsa.co.za:41235/api/v1').replace(/\/$/, '');
-    const script = `#Requires -RunAsAdministrator
-# ITAMLS Native RMM Agent — one-line installer
-# Usage: iex (irm ${apiBase}/tools/install-rmm-native.ps1)
-
-$ErrorActionPreference = 'Stop'
-$api     = '${apiBase}'
-$workDir = 'C:\\ProgramData\\ITAMLS\\rmm-native'
-$zipPath = "$workDir\\itamls-rmm-native.zip"
-$distDir = "$workDir\\dist"
-
-if (-not (Test-Path 'C:\\ProgramData\\ITAMLS\\agent.json')) {
-    throw 'Run Install-ITAMLSAgent first — this installer needs the enrolled agent.json.'
-}
-
-Write-Host '==> Downloading native RMM agent bundle'
-New-Item -ItemType Directory -Force -Path $workDir | Out-Null
-Invoke-WebRequest -Uri "$api/tools/itamls-rmm-native.zip" -OutFile $zipPath -UseBasicParsing
-
-Write-Host '==> Extracting'
-if (Test-Path $distDir) { Remove-Item -Recurse -Force $distDir }
-Expand-Archive -Path $zipPath -DestinationPath $distDir -Force
-
-Write-Host '==> Running installer'
-. "$distDir\\Install-ItamlsRmmNative.ps1"
-Install-ItamlsRmmNative -Source $distDir
-
-Write-Host ''
-Write-Host '✅ Done. Open ITAMLS → RMM; this PC should be online within ~60s.'
-`;
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Content-Disposition', 'inline; filename="install-rmm-native.ps1"');
-    res.send("\uFEFF" + script);
-  }
+  // NOTE: the install-rmm-native.ps1 route is handled by serveRmmOneLiner
+  // above. We previously had a second handler here that NestJS also
+  // registered against the same route; whichever won the registration race
+  // took the request, and this one did - which meant all our fixes to
+  // serveRmmOneLiner were invisible. Deleting the duplicate so there's a
+  // single source of truth. If you need the old behaviour (writes to
+  // C:\ProgramData\ITAMLS\rmm-native), fold it into serveRmmOneLiner
+  // instead of adding a second handler.
 
   /** Alias so the daily-backup task's downloader hits the same casing. */
   @Public()
