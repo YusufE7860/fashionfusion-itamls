@@ -99,9 +99,9 @@ export class RmmGateway implements OnModuleInit {
         if (ctx.user?.sub) {
           const u = await this.prisma.user.findUnique({
             where: { id: ctx.user.sub },
-            select: { name: true, email: true },
+            select: { fullName: true, email: true },
           });
-          if (u) techName = u.name || u.email || techName;
+          if (u) techName = u.fullName || u.email || techName;
         }
       } catch { /* ignore */ }
 
