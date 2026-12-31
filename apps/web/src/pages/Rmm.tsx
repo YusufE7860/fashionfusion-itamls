@@ -1269,15 +1269,22 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
           />
         )}
         <div className="relative z-[61] h-[56px] w-[56px]">
-          {/* Radial items — positioned absolutely around the FAB. Each slides
-              from center to its orbit position when open, fades to the center
-              when closed. */}
+          {/* Radial items — fanned up-and-left from the bottom-right FAB so
+              all five buttons stay on-screen (positioning them below or
+              right of the FAB clipped them against the viewport edge).
+              Positions follow a 90° arc from straight-up to straight-left,
+              radius 72px around the FAB center. */}
           {[
-            { top: '-72px', left: '12px',  label: 'Keyboard', color: 'bg-slate-800 text-white',       onClick: () => { setRadialOpen(false); const el = softKbInputRef.current; if (!el) return; el.focus({ preventScroll: true }); el.click(); }, icon: <Keyboard size={16}/> },
-            { top: '-56px', left: '-48px', label: 'Upload',   color: 'bg-slate-800 text-white',       onClick: () => { setRadialOpen(false); fileUploadInputRef.current?.click(); },                                                              icon: <Upload size={16}/> },
-            { top: '12px',  left: '-72px', label: 'Windows',  color: 'bg-slate-800 text-white',       onClick: () => { setRadialOpen(false); sendInput({ kind: 'key_down', vk: 91 }); setTimeout(() => sendInput({ kind: 'key_up', vk: 91 }), 50); }, icon: <span className="text-base">⊞</span> },
-            { top: '72px',  left: '-48px', label: 'Block',    color: `${blockLocal ? 'bg-amber-500 text-slate-900' : 'bg-slate-800 text-amber-400'}`, onClick: () => { const next = !blockLocal; sendInput({ kind: 'block_local_input', enabled: next }); setBlockLocal(next); setRadialOpen(false); }, icon: <span>🛇</span> },
-            { top: '72px',  left: '12px',  label: 'End',      color: 'bg-red-600 text-white',         onClick: () => { if (blockLocal) try { sendInput({ kind: 'block_local_input', enabled: false }); } catch {} onClose(); },                     icon: <X size={16}/> },
+            // 0° (straight up)
+            { top: '-64px', left: '8px',   label: 'Keyboard', color: 'bg-slate-800 text-white',       onClick: () => { setRadialOpen(false); const el = softKbInputRef.current; if (!el) return; el.focus({ preventScroll: true }); el.click(); }, icon: <Keyboard size={16}/> },
+            // 22.5° (up + slightly left)
+            { top: '-58px', left: '-19px', label: 'Upload',   color: 'bg-slate-800 text-white',       onClick: () => { setRadialOpen(false); fileUploadInputRef.current?.click(); },                                                              icon: <Upload size={16}/> },
+            // 45° (upper-left diagonal)
+            { top: '-43px', left: '-43px', label: 'Windows',  color: 'bg-slate-800 text-white',       onClick: () => { setRadialOpen(false); sendInput({ kind: 'key_down', vk: 91 }); setTimeout(() => sendInput({ kind: 'key_up', vk: 91 }), 50); }, icon: <span className="text-base">⊞</span> },
+            // 67.5° (left + slightly up)
+            { top: '-19px', left: '-58px', label: 'Block',    color: `${blockLocal ? 'bg-amber-500 text-slate-900' : 'bg-slate-800 text-amber-400'}`, onClick: () => { const next = !blockLocal; sendInput({ kind: 'block_local_input', enabled: next }); setBlockLocal(next); setRadialOpen(false); }, icon: <span>🛇</span> },
+            // 90° (straight left)
+            { top: '8px',   left: '-64px', label: 'End',      color: 'bg-red-600 text-white',         onClick: () => { if (blockLocal) try { sendInput({ kind: 'block_local_input', enabled: false }); } catch {} onClose(); },                     icon: <X size={16}/> },
           ].map((item, i) => (
             <button
               key={i}
