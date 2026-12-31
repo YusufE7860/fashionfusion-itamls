@@ -866,10 +866,35 @@ function ScriptEditor({ initial, onCancel, onSaved }: {
 // =========================================================================
 //  Live Remote Desktop modal (unchanged behaviour)
 // =========================================================================
+// Small circular icon button used throughout the floating pill. Kept tiny
+// (28px) so the whole pill is comfortable to tuck at the bottom of the
+// screen without taking too much space.
+function PillBtn({ title, onClick, children }: { title: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      title={title}
+      aria-label={title}
+      onClick={onClick}
+      className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-700/40 text-slate-200 transition-colors hover:bg-slate-700"
+    >
+      {children}
+    </button>
+  );
+}
+
 export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClose: () => void }) {
   const token  = useAuth((s) => s.token);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [blockLocal, setBlockLocal] = useState(false);
+  // Floating-toolbar visibility. On desktop the pill fades after a few
+  // seconds of mouse inactivity + comes back on movement, so the remote
+  // desktop isn't permanently obstructed. On mobile the FAB stays visible.
+  const [toolbarVisible, setToolbarVisible] = useState(true);
+  const toolbarHideTimerRef = useRef<number | null>(null);
+  // Mobile-only: whether the radial menu is expanded. Collapses to just the
+  // floating action button on tap-outside.
+  const [radialOpen, setRadialOpen] = useState(false);
   // Remembers the last clipboard value the REMOTE PC told us about, so when
   // we read the local clipboard on Ctrl+V we can skip the push if nothing
   // actually changed - avoids a feedback loop where remote-sent text is
@@ -1013,11 +1038,26 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
     const ku = (e: KeyboardEvent) => send('key_up',   e);
     window.addEventListener('keydown', kd);
     window.addEventListener('keyup',   ku);
+
+    // Mouse-activity tracker: show the floating pill, then hide it after 3s
+    // of no movement. Keeps the remote desktop uncluttered.
+    const bumpToolbar = () => {
+      setToolbarVisible(true);
+      if (toolbarHideTimerRef.current) window.clearTimeout(toolbarHideTimerRef.current);
+      toolbarHideTimerRef.current = window.setTimeout(() => setToolbarVisible(false), 3000);
+    };
+    window.addEventListener('mousemove', bumpToolbar, { passive: true });
+    window.addEventListener('mousedown', bumpToolbar, { passive: true });
+    bumpToolbar();
+
     // Auto-focus the canvas on mount so the user doesn't have to click first.
     setTimeout(() => canvasRef.current?.focus(), 100);
     return () => {
       window.removeEventListener('keydown', kd);
       window.removeEventListener('keyup',   ku);
+      window.removeEventListener('mousemove', bumpToolbar);
+      window.removeEventListener('mousedown', bumpToolbar);
+      if (toolbarHideTimerRef.current) window.clearTimeout(toolbarHideTimerRef.current);
     };
   }, []);
 
@@ -1130,123 +1170,142 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-slate-900 text-white">
-      <header className="flex items-center justify-between gap-3 border-b border-slate-700 bg-slate-800 px-4 py-2 text-xs">
-        {/* Status chunk - fixed-width columns with tabular numerals so the
-            toolbar to the right doesn't shift every time fps or byte counts
-            change. The LED, label, and each metric get their own slot. */}
-        <div className="flex min-w-[300px] shrink-0 items-center gap-3 tabular-nums">
-          <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${stats.connected ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-          <span className="min-w-[160px]">{stats.connected ? 'Live Connect — connected' : 'Connecting…'}</span>
-          <span className="w-[42px] text-right text-slate-400">{stats.fps} fps</span>
-          <span className="w-[60px] text-right text-slate-400">{Math.round(stats.lastBytes / 1024)} KB</span>
-          <span className="w-[80px] text-right text-slate-400">seq {stats.lastSeq}</span>
-          <span className="w-[80px] text-right text-slate-400">{screenRef.current.w}×{screenRef.current.h}</span>
-        </div>
-        {/* Special-key toolbar: these keys / combos can't be forwarded via
-            the browser's normal keyboard events because the local OS
-            intercepts them (Windows key opens YOUR start menu, Alt+Tab
-            switches YOUR apps, etc.). Each button here sends the raw VK
-            codes down the pipe so the remote PC acts on them instead.
-            shrink-0 keeps the row from compressing on narrow windows. */}
-        <div className="flex shrink-0 items-center gap-1">
-          <button className="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-700" title="Send Windows key (open Start menu on remote PC)"
-            onClick={() => { sendInput({ kind: 'key_down', vk: 91 }); setTimeout(() => sendInput({ kind: 'key_up', vk: 91 }), 50); }}>
-            ⊞ Win
-          </button>
-          <button className="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-700" title="Send Alt+Tab (switch apps on remote PC)"
-            onClick={() => {
-              sendInput({ kind: 'key_down', vk: 18 });  // Alt
-              setTimeout(() => sendInput({ kind: 'key_down', vk: 9 }),  30);  // Tab
-              setTimeout(() => sendInput({ kind: 'key_up',   vk: 9 }),  80);
-              setTimeout(() => sendInput({ kind: 'key_up',   vk: 18 }), 130);
-            }}>
-            Alt+Tab
-          </button>
-          <button className="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-700" title="Send Ctrl+Alt+Del (SAS) — opens the Windows security screen on the remote PC"
-            onClick={() => {
-              sendInput({ kind: 'key_down', vk: 17 }); // Ctrl
-              sendInput({ kind: 'key_down', vk: 18 }); // Alt
-              setTimeout(() => sendInput({ kind: 'key_down', vk: 46 }), 30); // Del
-              setTimeout(() => sendInput({ kind: 'key_up',   vk: 46 }), 80);
-              setTimeout(() => sendInput({ kind: 'key_up',   vk: 18 }), 120);
-              setTimeout(() => sendInput({ kind: 'key_up',   vk: 17 }), 150);
-            }}>
-            Ctrl+Alt+Del
-          </button>
-          <button className="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-700" title="Send Escape"
-            onClick={() => { sendInput({ kind: 'key_down', vk: 27 }); setTimeout(() => sendInput({ kind: 'key_up', vk: 27 }), 50); }}>
-            Esc
-          </button>
+      {/* --- FLOATING DESKTOP TOOLBAR (bottom-center pill) ---
+          Visible on >=sm viewports. Hidden on mobile where the radial FAB
+          below takes over. Fades after 3s of mouse inactivity — reappears on
+          any mouse move or when hovered. */}
+      <div
+        className={`pointer-events-none fixed inset-x-0 bottom-4 z-[60] hidden items-end justify-center transition-opacity duration-300 sm:flex ${
+          toolbarVisible ? 'opacity-100' : 'opacity-0'
+        }`}
+      >
+        <div
+          className="pointer-events-auto flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900/90 px-3 py-2 text-xs text-slate-100 shadow-2xl backdrop-blur-md"
+          onMouseEnter={() => setToolbarVisible(true)}
+        >
+          <span className={`inline-block h-2 w-2 rounded-full ${stats.connected ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+          <span className="font-medium">{agentPcId.slice(0, 8)}</span>
+          <span className="tabular-nums text-slate-400">{stats.fps} fps · {Math.round(stats.lastBytes / 1024)} KB · {screenRef.current.w}×{screenRef.current.h}</span>
+          <div className="mx-1 h-4 w-px bg-slate-700" />
+          <PillBtn title="Show on-screen keyboard" onClick={() => { const el = softKbInputRef.current; if (!el) return; el.focus({ preventScroll: true }); el.click(); }}>
+            <Keyboard size={14}/>
+          </PillBtn>
+          <PillBtn title="Upload a file to the remote PC" onClick={() => fileUploadInputRef.current?.click()}>
+            <Upload size={14}/>
+          </PillBtn>
+          <PillBtn title="Download a file from the remote PC" onClick={() => {
+              const path = window.prompt('Enter the full path of the file to download:\n(e.g. C:\\Users\\USER\\Desktop\\log.txt)');
+              if (path) pullFile(path.trim());
+          }}>
+            <Download size={14}/>
+          </PillBtn>
+          <PillBtn title="Send Windows key" onClick={() => { sendInput({ kind: 'key_down', vk: 91 }); setTimeout(() => sendInput({ kind: 'key_up', vk: 91 }), 50); }}>
+            <span className="text-sm">⊞</span>
+          </PillBtn>
+          <PillBtn title="Send Alt+Tab" onClick={() => {
+            sendInput({ kind: 'key_down', vk: 18 });
+            setTimeout(() => sendInput({ kind: 'key_down', vk: 9 }),  30);
+            setTimeout(() => sendInput({ kind: 'key_up',   vk: 9 }),  80);
+            setTimeout(() => sendInput({ kind: 'key_up',   vk: 18 }), 130);
+          }}>
+            <span className="text-[10px] font-medium">Alt+Tab</span>
+          </PillBtn>
+          <PillBtn title="Send Ctrl+Alt+Del" onClick={() => {
+            sendInput({ kind: 'key_down', vk: 17 });
+            sendInput({ kind: 'key_down', vk: 18 });
+            setTimeout(() => sendInput({ kind: 'key_down', vk: 46 }), 30);
+            setTimeout(() => sendInput({ kind: 'key_up',   vk: 46 }), 80);
+            setTimeout(() => sendInput({ kind: 'key_up',   vk: 18 }), 120);
+            setTimeout(() => sendInput({ kind: 'key_up',   vk: 17 }), 150);
+          }}>
+            <span className="text-[10px] font-medium">C+A+D</span>
+          </PillBtn>
+          <PillBtn title="Send Escape" onClick={() => { sendInput({ kind: 'key_down', vk: 27 }); setTimeout(() => sendInput({ kind: 'key_up', vk: 27 }), 50); }}>
+            <span className="text-[10px] font-medium">Esc</span>
+          </PillBtn>
           <button
-            className={`rounded border px-2 py-0.5 ${
+            className={`flex h-7 items-center gap-1 rounded-full px-3 text-[11px] font-medium transition-colors ${
               blockLocal
-                ? 'border-amber-400 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
-                : 'border-slate-600 hover:bg-slate-700'
+                ? 'bg-amber-500 text-slate-900 hover:bg-amber-400'
+                : 'bg-slate-700/50 text-slate-200 hover:bg-slate-700'
             }`}
-            title={blockLocal
-              ? 'Local keyboard + mouse at the PC are currently BLOCKED - click to re-enable'
-              : 'Block local keyboard + mouse at the PC so the user can\'t interfere while you work'}
+            title={blockLocal ? 'User input is BLOCKED' : 'Block user input'}
             onClick={() => {
               const next = !blockLocal;
               sendInput({ kind: 'block_local_input', enabled: next });
               setBlockLocal(next);
             }}
           >
-            {blockLocal ? '🛇 User input blocked' : '🛇 Block user input'}
+            <span>🛇</span>
+            <span className="hidden md:inline">{blockLocal ? 'Blocked' : 'Block'}</span>
           </button>
-          {/* Soft keyboard button - mobile only shows it but no harm leaving
-              it on desktop. Focuses the hidden input which pops the OS
-              on-screen keyboard. */}
+          <div className="mx-1 h-4 w-px bg-slate-700" />
           <button
-            className="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-700"
-            title="Show on-screen keyboard (mobile/tablet)"
+            className="flex h-7 items-center gap-1 rounded-full bg-red-600 px-3 text-[11px] font-medium text-white hover:bg-red-500"
             onClick={() => {
-              const el = softKbInputRef.current;
-              if (!el) return;
-              el.focus({ preventScroll: true });
-              el.click();
+              if (blockLocal) {
+                try { sendInput({ kind: 'block_local_input', enabled: false }); } catch { /* ignore */ }
+              }
+              onClose();
             }}
           >
-            <Keyboard size={12}/>
-          </button>
-          {/* File upload button - opens a native file picker, base64-encodes
-              the file, sends FILE_PUSH over the live WS. Helper drops the
-              file on the remote user's Desktop. */}
-          <button
-            className="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-700"
-            title="Upload a file to the remote PC's Desktop"
-            onClick={() => fileUploadInputRef.current?.click()}
-          >
-            <Upload size={12}/>
-          </button>
-          {/* File download button - prompts for a remote path, pulls the
-              file, triggers a browser download. */}
-          <button
-            className="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-700"
-            title="Download a file from the remote PC"
-            onClick={() => {
-              const path = window.prompt('Enter the full path of the file to download from the remote PC:\n(e.g. C:\\Users\\USER\\Desktop\\log.txt)');
-              if (!path) return;
-              pullFile(path.trim());
-            }}
-          >
-            <Download size={12}/>
+            <X size={12}/>End
           </button>
         </div>
-        <button
-          className="flex shrink-0 items-center gap-1 rounded border border-amber-500 bg-amber-500/20 px-3 py-1 font-medium text-amber-100 hover:bg-amber-500/30"
-          onClick={() => {
-            // Safety: always release the local-input block on exit so we
-            // don't leave the store PC with its keyboard + mouse frozen.
-            if (blockLocal) {
-              try { sendInput({ kind: 'block_local_input', enabled: false }); } catch { /* ignore */ }
-            }
-            onClose();
-          }}
-        >
-          <X size={13}/>Close session
-        </button>
-      </header>
+      </div>
+
+      {/* --- MOBILE RADIAL FAB (bottom-right) ---
+          Visible only on <sm viewports. Tap the big orange button to fan
+          out five surrounding action buttons; tap anywhere else to collapse. */}
+      <div className="fixed bottom-4 right-4 z-[60] sm:hidden">
+        {/* Dim backdrop while expanded - also catches outside-taps to collapse. */}
+        {radialOpen && (
+          <div
+            className="pointer-events-auto fixed inset-0 z-[60] bg-black/40"
+            onClick={() => setRadialOpen(false)}
+          />
+        )}
+        <div className="relative z-[61] h-[56px] w-[56px]">
+          {/* Radial items — positioned absolutely around the FAB. Each slides
+              from center to its orbit position when open, fades to the center
+              when closed. */}
+          {[
+            { top: '-72px', left: '12px',  label: 'Keyboard', color: 'bg-slate-800 text-white',       onClick: () => { setRadialOpen(false); const el = softKbInputRef.current; if (!el) return; el.focus({ preventScroll: true }); el.click(); }, icon: <Keyboard size={16}/> },
+            { top: '-56px', left: '-48px', label: 'Upload',   color: 'bg-slate-800 text-white',       onClick: () => { setRadialOpen(false); fileUploadInputRef.current?.click(); },                                                              icon: <Upload size={16}/> },
+            { top: '12px',  left: '-72px', label: 'Windows',  color: 'bg-slate-800 text-white',       onClick: () => { setRadialOpen(false); sendInput({ kind: 'key_down', vk: 91 }); setTimeout(() => sendInput({ kind: 'key_up', vk: 91 }), 50); }, icon: <span className="text-base">⊞</span> },
+            { top: '72px',  left: '-48px', label: 'Block',    color: `${blockLocal ? 'bg-amber-500 text-slate-900' : 'bg-slate-800 text-amber-400'}`, onClick: () => { const next = !blockLocal; sendInput({ kind: 'block_local_input', enabled: next }); setBlockLocal(next); setRadialOpen(false); }, icon: <span>🛇</span> },
+            { top: '72px',  left: '12px',  label: 'End',      color: 'bg-red-600 text-white',         onClick: () => { if (blockLocal) try { sendInput({ kind: 'block_local_input', enabled: false }); } catch {} onClose(); },                     icon: <X size={16}/> },
+          ].map((item, i) => (
+            <button
+              key={i}
+              onClick={item.onClick}
+              className={`absolute flex h-10 w-10 items-center justify-center rounded-full shadow-lg transition-all duration-300 ${item.color} ${
+                radialOpen ? 'scale-100 opacity-100' : 'pointer-events-none scale-50 opacity-0'
+              }`}
+              style={{ top: radialOpen ? item.top : '12px', left: radialOpen ? item.left : '12px' }}
+              title={item.label}
+              aria-label={item.label}
+            >
+              {item.icon}
+            </button>
+          ))}
+          {/* The central FAB itself. */}
+          <button
+            className="absolute inset-0 flex items-center justify-center rounded-full bg-orange-500 text-white shadow-2xl transition-transform hover:scale-105 active:scale-95"
+            onClick={() => setRadialOpen((v) => !v)}
+            aria-label={radialOpen ? 'Close controls' : 'Open controls'}
+          >
+            {radialOpen ? <X size={20}/> : <span className="text-xl leading-none">☰</span>}
+          </button>
+          {/* Status badge above the FAB when collapsed. */}
+          {!radialOpen && (
+            <div className="pointer-events-none absolute -top-10 right-0 flex items-center gap-1.5 whitespace-nowrap rounded-full bg-slate-900/90 px-2 py-1 text-[10px] text-white shadow-md">
+              <span className={`inline-block h-1.5 w-1.5 rounded-full ${stats.connected ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+              <span className="tabular-nums">{stats.fps} fps</span>
+            </div>
+          )}
+        </div>
+      </div>
       {/* Hidden <input type="file"> wired to the Upload toolbar button.
           Accepts a single file; helper drops it on the remote user's Desktop
           by default. */}
@@ -1392,10 +1451,9 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
           }}
         />
       </div>
-      <footer className="border-t border-slate-700 bg-slate-800 px-4 py-2 text-[11px] text-slate-400">
-        <span className="hidden sm:inline">Keyboard input is sent to the remote PC while this window is focused. Click the canvas to start.</span>
-        <span className="inline sm:hidden">Tap = click · long-press / two-finger tap = right-click · drag = move · two-finger vertical drag = scroll · ⌨ for keyboard</span>
-      </footer>
+      {/* Footer removed - the floating pill (desktop) and FAB (mobile)
+          replace all the toolbar + hints that used to live here. The
+          canvas now fills the entire window. */}
     </div>
   );
 }
