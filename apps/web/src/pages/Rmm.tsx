@@ -1171,11 +1171,13 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-slate-900 text-white">
       {/* --- FLOATING DESKTOP TOOLBAR (bottom-center pill) ---
-          Visible on >=sm viewports. Hidden on mobile where the radial FAB
-          below takes over. Fades after 3s of mouse inactivity — reappears on
-          any mouse move or when hovered. */}
+          Visible on devices with a FINE pointer (mouse, trackpad, stylus).
+          Hidden on COARSE pointer (phone + tablet touch) where the radial
+          FAB below takes over. Pointer capability is orientation-independent
+          so a phone in landscape keeps the FAB, not the desktop pill.
+          Fades after 3s of mouse inactivity. */}
       <div
-        className={`pointer-events-none fixed inset-x-0 bottom-4 z-[60] hidden items-end justify-center transition-opacity duration-300 sm:flex ${
+        className={`pointer-events-none fixed inset-x-0 bottom-4 z-[60] hidden items-end justify-center transition-opacity duration-300 pointer-fine:flex ${
           toolbarVisible ? 'opacity-100' : 'opacity-0'
         }`}
       >
@@ -1255,9 +1257,10 @@ export function RemoteDesktop({ agentPcId, onClose }: { agentPcId: string; onClo
       </div>
 
       {/* --- MOBILE RADIAL FAB (bottom-right) ---
-          Visible only on <sm viewports. Tap the big orange button to fan
-          out five surrounding action buttons; tap anywhere else to collapse. */}
-      <div className="fixed bottom-4 right-4 z-[60] sm:hidden">
+          Visible only on COARSE pointer devices (phone/tablet touch).
+          Pointer-coarse is orientation-independent, so a phone in landscape
+          still gets the FAB even though its width now matches a laptop. */}
+      <div className="fixed bottom-4 right-4 z-[60] pointer-fine:hidden">
         {/* Dim backdrop while expanded - also catches outside-taps to collapse. */}
         {radialOpen && (
           <div
