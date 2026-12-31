@@ -112,7 +112,17 @@ export class ToolsController {
   @Public()
   @Get('install-rmm-native.ps1')
   serveRmmOneLiner(@Res() res: Response) {
-    const script = `#Requires -RunAsAdministrator
+    const script = `# NOTE: no #Requires -RunAsAdministrator here - that directive only works
+# when PowerShell executes a .ps1 file directly; via iex | this script is
+# a string of expressions and #Requires turns into a syntax error. We do
+# the admin check at runtime below instead.
+
+# Runtime elevation check - iex-safe.
+$admin = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+if (-not $admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw 'Please re-run this from an ELEVATED PowerShell window (Run as Administrator).'
+}
+
 # Process-scope bypass so we can dot-source the installer we just extracted.
 try { Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force -ErrorAction Stop } catch { }
 
